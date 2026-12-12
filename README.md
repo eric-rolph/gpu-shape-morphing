@@ -42,7 +42,7 @@ You don't need `npm`, `yarn`, or a heavy build pipeline. It's a single raw HTML/
 This project strictly follows the principle of providing geometry to the GPU in the rawest mathematical form:
 
 ### 1. The Geometry
-A stylized letter "A" is constructed in `main.js` out of 10 contiguous Quadratic Bezier Curves (drop a `.ttf`/`.otf`/`.glif` to replace it — up to 1024 curves).
+A stylized letter "A" is constructed in `src/shapes.js` out of 10 contiguous Quadratic Bezier Curves (drop a `.ttf`/`.otf`/`.glif` to replace it — up to 1024 curves).
 The JavaScript loop reads UI sliders and runs mathematical shifts (Glyph Morph lerps toward the target master, Tension drops peaks, Weight expands normal radii, Slant applies shear matrices), then packs the control points into a 1024×2 RGBA32F data texture on every `requestAnimationFrame` tick. A data texture (rather than uniform arrays) keeps the shader under the fragment-uniform limits of mobile and Apple GPUs.
 
 ### 1b. The Interpolation Compiler
@@ -63,6 +63,14 @@ The WebGL fragment shader performs two critical mathematical functions simultane
 Before either evaluation, each curve is tested against the bounding box of its control points (the convex-hull property guarantees the curve stays inside it), so off-screen or distant curves cost almost nothing.
 
 The values are mapped to `smoothstep(fwidth(signed), -fwidth(signed), signed)` to return perfectly anti-aliased sub-pixel pixel coverage geometry.
+
+## Testing
+
+The pure geometry, morphing, texture-packing, and outline I/O modules under `src/` have zero runtime dependencies and can be tested directly with Node's built-in test runner (Node 20+):
+
+```bash
+node --test tests/*.test.js
+```
 
 ## Contributing
 
