@@ -3,10 +3,10 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>TypeMorph — GPU Font Engine</title>
-    <meta name="description" content="Explore 128 type studies, compare OpenType features, morph letterforms and export your own vector proofs.">
-    <meta property="og:title" content="TypeMorph — GPU Font Engine">
-    <meta property="og:description" content="A real-time type specimen editor for blending letterforms in the browser.">
+    <title>GPU Font Engine</title>
+    <meta name="description" content="Explore eight interactive WebGL type experiments, export font atlases and morph outlines in 128 curated type studies.">
+    <meta property="og:title" content="GPU Font Engine">
+    <meta property="og:description" content="An interactive collection of GPU typography experiments, tools and specimens.">
     <meta property="og:image" content="https://raw.githubusercontent.com/eric-rolph/gpu-shape-morphing/master/demo.png">
     <meta property="og:url" content="https://eric-rolph.github.io/gpu-shape-morphing/">
     <meta name="twitter:card" content="summary_large_image">
@@ -16,11 +16,108 @@
     <link rel="stylesheet" href="./src/studio.css">
     <link rel="stylesheet" href="./src/library.css">
     <script defer src="./src/vendor/opentype.min.js"></script>
-    <script type="module" src="./main.js"></script>
+    <link rel="stylesheet" href="./src/gallery.css">
+    <script type="module" src="./src/boot.js"></script>
 </head>
 <body>
+    <div id="gallery" hidden>
+        <header class="engine-head">
+            <h1><img src="./src/mark.svg" width="43" height="36" alt="">GPU Font Engine</h1>
+            <nav aria-label="Engine tools">
+                <a href="./" aria-current="page">Playground</a>
+                <a href="?view=type">TypeMorph</a>
+                <a href="?view=type#library">Specimens</a>
+                <button id="open-atlas" aria-haspopup="dialog">Atlas builder</button>
+            </nav>
+            <a class="source" href="https://github.com/eric-rolph/gpu-shape-morphing" target="_blank" rel="noopener" aria-label="GitHub repository">
+                GitHub<svg><use href="#out-icon"/></svg>
+            </a>
+        </header>
+        <main id="playground">
+            <div class="workbench">
+                <section id="screen" aria-label="Live experiment">
+                    <img id="poster" alt="" src="./src/previews/orbit.webp">
+                    <canvas id="art" role="img" aria-label="Live GPU type" hidden></canvas>
+                    <div class="scene-title">
+                        <h2 id="scene-title" aria-live="polite">Type orbit</h2>
+                        <button id="explain" aria-label="About this experiment" aria-haspopup="dialog" title="How this works"><svg><use href="#info"/></svg></button>
+                    </div>
+                    <div class="stage-tools">
+                        <button id="customize" aria-label="Customize" aria-controls="controls" aria-expanded="false"><svg><use href="#options-icon"/></svg><span>Customize</span></button>
+                        <button id="focus" title="Expand preview (H)" aria-label="Expand preview" aria-pressed="false"><svg><use href="#expand-icon"/></svg></button>
+                    </div>
+                    <div id="transport">
+                        <button id="motion" aria-label="Pause" title="Pause (Space)"><svg><use href="#pause"/></svg></button>
+                        <label class="speed">
+                            <select id="tempo" aria-label="Playback speed">
+                                <option value=".25">0.25×</option><option value=".5">0.5×</option>
+                                <option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+                            </select>
+                            <svg><use href="#down"/></svg>
+                        </label>
+                    </div>
+                    <div class="hint"><svg><use href="#drag-icon"/></svg><span id="hint">Drag to rotate</span></div>
+                    <div id="output">
+                        <button id="record" aria-label="Record up to 12 seconds of video" title="Record up to 12 seconds of video" hidden><svg><use href="#video-icon"/></svg><span></span></button>
+                        <button id="capture" aria-label="Save frame as PNG" title="Save frame as PNG"><svg><use href="#download"/></svg><span>Save frame</span></button>
+                    </div>
+                    <p role="status" id="gpu-message" hidden></p>
+                </section>
+                <div id="controls" hidden>
+                    <div class="rack-title">
+                        <h2>Customize</h2>
+                        <button id="restore-scene"><svg><use href="#undo"/></svg>Reset</button>
+                        <button id="shut" aria-label="Close controls"><svg><use href="#close-icon"/></svg></button>
+                    </div>
+                    <div class="rack-content">
+                        <label id="word-label">Text<input type="text" id="word" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+                        <label>Typeface<select id="cut"></select></label>
+                        <button id="local-font"><svg><use href="#upload"/></svg>Import font</button>
+                        <input id="local-file" aria-label="Choose a local font" type="file" accept=".ttf,.otf,.woff" hidden>
+                        <p id="bad-word" role="status"></p>
+                        <div class="swatches">
+                            <label><input id="color1" type="color">Ink</label>
+                            <button id="reverse" aria-label="Swap colors"><svg><use href="#swap-icon"/></svg></button>
+                            <label><input id="color2" type="color">Paper</label>
+                        </div>
+                        <div id="params"></div>
+                    </div>
+                </div>
+            </div>
+            <nav id="experiments" aria-label="Experiments"></nav>
+        </main>
+        <dialog id="explanation" aria-labelledby="explainer-title">
+            <header><h2 id="explainer-title">Type orbit</h2><button class="dismiss" aria-label="Close"><svg><use href="#close-icon"/></svg></button></header>
+            <p id="what"></p>
+            <p id="how"></p>
+            <dl>
+                <dt>Typeface</dt><dd id="current-cut"></dd>
+                <dt>Source curves</dt><dd id="curve-count"></dd>
+                <dt>Frame size</dt><dd id="frame-size"></dd>
+            </dl>
+            <p class="shortcuts">Use ← and → to change experiments, Space to pause and H to expand the preview.</p>
+            <a id="source-file" target="_blank" rel="noopener">View source on GitHub<svg><use href="#out-icon"/></svg></a>
+        </dialog>
+        <dialog id="atlas" aria-labelledby="atlas-title">
+            <header><h2 id="atlas-title">Atlas builder</h2><button class="dismiss" aria-label="Close atlas builder"><svg><use href="#close-icon"/></svg></button></header>
+            <p>Pack glyphs into a signed distance texture for a game or graphics project. The JSON file pairs each character with its placement and advance.</p>
+            <div class="atlas-settings">
+                <label>Typeface<select id="atlas-cut"></select></label>
+                <label>Cell size<select id="cell-size"><option value="64">64 px</option><option value="96" selected>96 px</option><option value="128">128 px</option></select></label>
+            </div>
+            <label>Characters<textarea id="charset" rows="2" maxlength="96" spellcheck="false">ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:!?&amp;@</textarea></label>
+            <div id="sheet"></div>
+            <div id="sheet-status" role="status"></div>
+            <footer>
+                <button class="primary" id="pack">Build atlas</button>
+                <button id="texture" disabled><svg><use href="#download"/></svg>PNG</button>
+                <button id="metrics" disabled><svg><use href="#download"/></svg>JSON</button>
+            </footer>
+        </dialog>
+    </div>
+    <div id="studio" hidden>
     <header class="masthead">
-        <h1><img src="./src/mark.svg" width="42" height="36" alt="">TypeMorph</h1>
+        <h1><a href="./" title="Back to GPU Font Engine" aria-label="Back to GPU Font Engine"><svg><use href="#left-icon"/></svg><img src="./src/mark.svg" width="42" height="36" alt=""></a>TypeMorph</h1>
         <div class="actions">
             <button id="about" aria-label="About TypeMorph" aria-haspopup="dialog">
                 <svg><use href="#info"/></svg><span>About</span>
@@ -282,9 +379,14 @@
         <p role="alert" id="error"></p>
     </dialog>
     <div id="drop-zone" hidden>Drop a font or glyph</div>
+    </div>
     <div id="status" role="status"></div>
 
     <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="icons">
+        <symbol id="video-icon" viewBox="0 0 24 24"><rect x="2" y="5" width="13" height="14" rx="3"/><path d="m15 10 7-4v12l-7-4Z"/></symbol>
+        <symbol id="stop-icon" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" fill="currentColor"/></symbol>
+        <symbol id="out-icon" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+        <symbol id="drag-icon" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></symbol>
         <symbol id="grid-icon" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
         <symbol id="bookmark-icon" viewBox="0 0 24 24"><path d="M5.5 3h13v18L12 17l-6.5 4z"/></symbol>
         <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10.3" cy="10.3" r="7.3"/><path d="m16 16 5 5"/></symbol>

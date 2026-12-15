@@ -1,14 +1,79 @@
-# TypeMorph · GPU Font Engine
+# GPU Font Engine
 
 [![Deploy to Pages](https://github.com/eric-rolph/gpu-shape-morphing/actions/workflows/pages.yml/badge.svg)](https://github.com/eric-rolph/gpu-shape-morphing/actions/workflows/pages.yml)
 [![GitHub Pages](https://img.shields.io/badge/Open-GitHub%20Pages-BCADFF)](https://eric-rolph.github.io/gpu-shape-morphing/)
 [![License: MIT](https://img.shields.io/badge/Code-MIT-34d399)](LICENSE)
 
-Explore 128 letterform studies across 20 cuts from 15 type families. Drag a slider to see how a ligature joins, a figure drops below the baseline or the thick strokes of an O migrate from the sides to the top and bottom.
+One set of font outlines drives eight interactive WebGL 2 experiments, a texture atlas builder and the TypeMorph editor. The browser reads the font files locally. There is no build step.
 
-![TypeMorph showing a Kalnia R with a diagonal stack of outlined copies on lavender paper, alongside Unbounded and the adjustment controls](demo.png)
+![Three rotating bands of Unbounded type in the GPU Font Engine playground](demo.png)
 
-## Try it
+## Playground
+
+Run `python -m http.server 10101 --bind 127.0.0.1` in the repository and [open the playground](http://127.0.0.1:10101/). Each link below opens a live experiment on that server.
+
+| Experiment | Try it | How it works |
+| --- | --- | --- |
+| [Type orbit](http://127.0.0.1:10101/?demo=orbit) | Spin the lettering sideways or drag down to look into the rings. | [Two cylinder intersections](src/orbit.js) project the same text onto front and back faces. |
+| [Liquid chrome](http://127.0.0.1:10101/?demo=chrome) | Tilt the light and change the bevel. | [Distance gradients](src/surfaces.js) give the surface its reflective highlights. |
+| [Wave press](http://127.0.0.1:10101/?demo=wave) | Change the number of lines in a moving poster. | [Warped texture coordinates](src/displays.js) repeat a word in alternating solid and outline rows. |
+| [Particle field](http://127.0.0.1:10101/?demo=particles) | Brush across the type, release and watch it reassemble. | [Transform feedback](src/particles.js) stores particle positions and velocities on the GPU. |
+| [Contour map](http://127.0.0.1:10101/?demo=contours) | Pull the rings around a letter or a number. | [Bands of equal distance](src/surfaces.js) trace the edges inside and outside the glyph. |
+| [Rolling clock](http://127.0.0.1:10101/?demo=clock) | Compare the same time in different cuts. Drag across the clock to change the time. | [Ten cached digits](src/displays.js) supply six independently animated positions. |
+| [Halftone print](http://127.0.0.1:10101/?demo=halftone) | Pull apart the plates and change the dot pitch. | [Rotated screens](src/surfaces.js) simulate the overlap of two inks. |
+| [Glyph lens](http://127.0.0.1:10101/?demo=lens) | Inspect an edge at a low sample resolution. | [The orange contour](src/displays.js) shows the zero crossing over a magnified pixel grid. |
+
+Open **Customize** to change the text, cut, colors or effect parameters. The clock uses the digits of the selected font. **Import font** accepts TTF, OTF and WOFF files. Edits stay with each experiment until you reload. The URL identifies the experiment, without embedding text or imported fonts.
+
+Use the arrow keys to switch experiments, **Space** to pause and **H** to expand the preview. The information button explains the current shader and reports its curve count. **Save frame** exports the artwork as a PNG. Where browser recording is available, the video button records the canvas for up to 12 seconds. Click it again to finish early. Recordings contain no audio or controls.
+
+The playground starts paused when reduced motion is requested. Without WebGL 2 it shows still previews and links to the Canvas 2D editor.
+
+## Build a font atlas
+
+Open **Atlas builder**, choose a cut, enter up to 96 distinct characters and choose a 64, 96 or 128 pixel cell. Download the PNG and JSON together. An imported font from Customize is also available in the builder.
+
+- Treat the PNG as linear data. For a sampled red channel in [0, 1], `(red - 0.5) * pixelRange` is signed distance in texture pixels, positive inside.
+- `atlasBounds` gives padded pixel edges measured from the top left. `planeBounds` places that rectangle relative to the pen on the baseline in em units, with positive y up.
+- Move the pen by `advance`, even for a space with null plane bounds. The builder exports individual glyphs and their advances. Apply kerning or shaping separately. Thin strokes can lose detail in a single-channel 8-bit texture. Try larger cells for display faces.
+
+## Use the renderer on your own canvas
+
+The [engine](src/engine.js) bakes signed distances into two channels of a WebGL texture from the original quadratic curves. A new word needs a new field. Animation and color changes reuse the existing texture. This internal field uses negative distances inside, while the exported atlas uses white inside.
+
+Save the following as an HTML file beside `index.html` and open it through the local server. It draws one frame with the same shader as the playground.
+
+```html
+<canvas id="preview" width="960" height="540"></canvas>
+<script src="./src/vendor/opentype.min.js"></script>
+<script type="module">
+    import { createEngine } from './src/engine.js';
+    import { typefaces, loadFont } from './src/specimens.js';
+    import { scenes, outlineFor, rgb } from './src/scenes.js';
+
+    const canvas = document.getElementById('preview');
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
+    if (!gl) throw new Error('WebGL 2 is required.');
+    const engine = createEngine(gl);
+    const scene = scenes.find(s => s.id === 'orbit');
+    const cut = typefaces.find(f => f.id === scene.font);
+    const response = await fetch(`./src/fonts/${cut.id}.woff`);
+    const face = loadFont(cut, await response.arrayBuffer());
+    engine.setScene(scene, outlineFor(scene, face, 'TYPE'));
+    engine.render({
+        width: canvas.width, height: canvas.height, time: 0,
+        pointer: [0, 0], drag: [0, 0], down: false,
+        ink: rgb(scene.ink), paper: rgb(scene.paper),
+        params: scene.controls.map(c => c.value)
+    });
+</script>
+```
+
+For motion, call `render` from `requestAnimationFrame` with elapsed seconds in `time`. Coordinates for `pointer` and `drag` are relative to the center in canvas-height units, positive y up. Set `clock` to local seconds since midnight for the clock. Call `engine.dispose()` when the renderer is no longer needed.
+
+## TypeMorph
+
+[Open TypeMorph](http://127.0.0.1:10101/?view=type) or [browse the library](http://127.0.0.1:10101/?view=type#library). The editor includes 128 studies across 20 cuts from 15 families.
 
 1. Click a specimen. The opening **R** moves from Kalnia's curved leg and high contrast to the blunt strokes of Unbounded.
 2. Type up to six characters in either glyph box. Click a family name to pick another typeface for that end of the morph. Editing a glyph brings its endpoint into view.
@@ -52,15 +117,9 @@ The 20 bundled cuts are static Latin subsets. Coverage varies by family. GLIF im
 
 Uncheck **Include background** for a transparent canvas around the SVG or PNG artwork. Echo copies retain their paper fill. For a raw grayscale distance field, select **Rendering → SDF** and export a PNG. The contour has value 0.5, with higher values inside. Node handles stay out of exports.
 
-## Run locally
+## Rendering and tests
 
-No build or dependency installation is required. Serve the repository over HTTP so the browser can import the ES modules and font files.
-
-```sh
-python -m http.server 10101 --bind 127.0.0.1
-```
-
-Open [localhost:10101](http://127.0.0.1:10101/). A Canvas 2D fallback keeps editing, playback and export available without WebGL 2. Newsprint, subpixel rendering, SDF and kink highlighting require the GPU renderer.
+In TypeMorph, a Canvas 2D fallback keeps editing, playback and export available without WebGL 2. Newsprint, subpixel rendering, SDF and kink highlighting require the GPU renderer.
 
 Run the test suite with Node 22 or newer.
 

@@ -75,6 +75,7 @@ function getUniformLocations(gl, program) {
         u_ink: gl.getUniformLocation(program, 'u_ink'),
         u_paper: gl.getUniformLocation(program, 'u_paper'),
         u_stroke: gl.getUniformLocation(program, 'u_stroke'),
+        u_range: gl.getUniformLocation(program, 'u_range'),
         u_render_mode_loc: gl.getUniformLocation(program, 'u_render_mode'),
         u_show_flaws_loc: gl.getUniformLocation(program, 'u_show_flaws'),
         u_offset_loc: gl.getUniformLocation(program, 'u_offset'),
@@ -101,7 +102,7 @@ function colorChannels(hex) {
     return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 }
 
-function createPainter(gl) {
+export function createPainter(gl) {
     const pipeline = createGLPipeline(gl);
     if (!pipeline) return null;
     const { program } = pipeline;
@@ -110,7 +111,7 @@ function createPainter(gl) {
     const buffer = createCurveTextureBuffer(MAX_CURVES);
     const kinks = new Float32Array(MAX_CURVES);
 
-    return (points, curves, view, mode, flaws) => {
+    function paint(points, curves, view, mode, flaws) {
         const { width, height, x, y, scale, ink, paper, stroke } = view;
         const unit = 2.5 / height;
         gl.viewport(0, 0, width, height);
@@ -128,6 +129,11 @@ function createPainter(gl) {
         gl.uniform3fv(u.u_ink, colorChannels(ink));
         gl.uniform3fv(u.u_paper, colorChannels(paper));
         gl.uniform1f(u.u_stroke, stroke);
+        gl.uniform1f(u.u_range, view.range || 0);
+        if (mode === 5) {
+            gl.drawArrays(gl.TRIANGLES, 0, 6);
+            return;
+        }
         // Long strings can occupy only a narrow band. Skip the expensive
         // per-curve loop outside the hull, allowing for each filter's radius.
         const pad = 3 + scale * Math.max(flaws ? .04 : 0, [0, .02, 0, .0625, stroke / 2][mode]);
@@ -146,7 +152,13 @@ function createPainter(gl) {
             Math.ceil(r - l + pad * 2) + 1, Math.ceil(t - b + pad * 2) + 1);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
         gl.disable(gl.SCISSOR_TEST);
+    }
+    paint.dispose = () => {
+        gl.deleteTexture(texture);
+        gl.deleteProgram(program);
+        gl.deleteBuffer(pipeline.positionBuffer);
     };
+    return paint;
 }
 
 function drawNodes(ctx, points, curves, { x, y, scale }, dpr) {

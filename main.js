@@ -462,11 +462,3 @@ async function initialize() {
 }
 
 initialize().catch(err => { byId('status').textContent = err.message; });
-
-// Keep analytics confined to the public demo.
-if (location.hostname === 'eric-rolph.github.io') {
-    const beacon = document.createElement('script');
-    beacon.src = 'https://static.cloudflareinsights.com/beacon.min.js';
-    beacon.dataset.cfBeacon = JSON.stringify({ token: 'cff9f5872e544bc196bd422e80367df6' });
-    document.head.append(beacon);
-}

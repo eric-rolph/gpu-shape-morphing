@@ -27,6 +27,7 @@ uniform bool u_show_flaws;
 uniform vec3 u_ink;
 uniform vec3 u_paper;
 uniform float u_stroke;
+uniform float u_range;
 
 uniform vec2 u_offset;
 uniform float u_zoom;
@@ -130,6 +131,7 @@ void main() {
     if (u_render_mode == 1) radius += 0.02;
     if (u_render_mode == 3) radius = 0.0625;
     if (u_render_mode == 4) radius += 0.5 * u_stroke;
+    if (u_render_mode == 5) radius = u_range;
     float nearest2 = radius * radius;
     float flaw2 = 0.04 * 0.04;
     int winding = 0;
@@ -165,6 +167,13 @@ void main() {
 
     float dist = sqrt(nearest2);
     float sd = winding != 0 ? -dist : dist;
+    if (u_render_mode == 5) {
+        // High and low bytes of the signed distance. Linear sampling of
+        // both channels preserves subpixel detail without float extensions.
+        float code = floor(clamp(0.5 + 0.5 * sd / u_range, 0.0, 1.0) * 65535.0 + 0.5);
+        fragColor = vec4(floor(code / 256.0), mod(code, 256.0), 0.0, 255.0) / 255.0;
+        return;
+    }
     if (u_render_mode == 3) {
         // Raw signed distance field, with 0.5 on the contour.
         fragColor = vec4(vec3(clamp(0.5 - sd * 8.0, 0.0, 1.0)), 1.0);
