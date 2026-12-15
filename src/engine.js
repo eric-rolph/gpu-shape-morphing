@@ -27,18 +27,22 @@ void main() {
 const prelude = `#version 300 es
 precision highp float;
 precision highp int;
-uniform highp sampler2D u_field;
+uniform highp sampler2D u_field, u_fieldB;
+uniform float u_aspectB;
+uniform vec2 u_spanB;
 uniform vec2 u_res, u_span, u_drag, u_pointer;
 uniform float u_time, u_aspect, u_clock, u_margin;
 uniform vec3 u_ink, u_paper, u_params;
 uniform bool u_down, u_hover;
 out vec4 frag;
-float sdf(vec2 q) {
-    vec2 rg = texture(u_field, .5 + q / u_span).rg;
+float distanceAt(highp sampler2D field, vec2 span, vec2 q) {
+    vec2 rg = texture(field, .5 + q / span).rg;
     float code = dot(rg, vec2(256.,1.)) / 257.;
-    float outside = length(max(abs(q) - .5 * u_span, 0.));
+    float outside = length(max(abs(q) - .5 * span, 0.));
     return .8 * (code - .5) + outside;
 }
+float sdf(vec2 q) { return distanceAt(u_field, u_span, q); }
+float sdfB(vec2 q) { return distanceAt(u_fieldB, u_spanB, q); }
 float aa(float d) {
     float w = max(.000001, fwidth(d) * .55);
     return 1. - smoothstep(-w, w, d);
@@ -51,10 +55,10 @@ void main() {
     frag = vec4(artwork(p), 1.);
 }`;
 
-function link(gl, body) {
+export function linkProgram(gl, vertex, fragment) {
     const program = gl.createProgram();
     try {
-        for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, prelude + body + output]]) {
+        for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
             const shader = gl.createShader(type);
             gl.shaderSource(shader, source);
             gl.compileShader(shader);
@@ -88,20 +92,51 @@ export function createEngine(gl) {
     const texture = gl.createTexture();
     const framebuffer = gl.createFramebuffer();
     const limit = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), 1536);
-    let effect, layout, custom;
+    let effect, layout, custom, textureB, layoutB;
+    let source, photo;
 
-    function bake(geometry) {
-        layout = fieldLayout(geometry, limit);
+    // Upload a local photo once, even if the type palette is edited.
+    function bindPhoto(u, image) {
+        if (source && source !== image) {
+            gl.deleteTexture(photo);
+            source = photo = null;
+        }
+        gl.uniform1f(u.u_imageAspect, image ? image.width / image.height : 0);
+        if (!image) {
+            gl.uniform1i(u.u_image, 0);
+            return;
+        }
+        gl.activeTexture(gl.TEXTURE2);
+        photo ??= gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, photo);
+        if (source !== image) {
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+            try {
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+            } finally {
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+            }
+            gl.generateMipmap(gl.TEXTURE_2D);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            source = image;
+        }
+        gl.uniform1i(u.u_image, 2);
+    }
+
+    function bake(geometry, target) {
+        const layout = fieldLayout(geometry, limit);
         const { width, height } = layout;
         gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.bindTexture(gl.TEXTURE_2D, target);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
         try {
             if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
                 throw new Error('The distance texture is unavailable.');
@@ -116,19 +151,27 @@ export function createEngine(gl) {
             gl.bindVertexArray(null);
             gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         }
+        return layout;
     }
 
     return {
         setScene(scene, geometry) {
             custom?.dispose();
             custom = null;
+            layoutB = null;
             if (scene.create) {
-                custom = scene.create(gl, geometry);
+                const field = scene.bake ? { texture, layout: bake(geometry, texture) } : null;
+                custom = scene.create(gl, geometry, field);
                 return;
             }
-            if (!programs.has(scene.id)) programs.set(scene.id, link(gl, scene.body));
+            if (!programs.has(scene.id)) programs.set(scene.id, linkProgram(gl, vertex, prelude + scene.body + output));
             effect = programs.get(scene.id);
-            bake(geometry);
+            layout = bake(geometry, texture);
+            if (scene.dual) {
+                if (!geometry.other) throw new Error('This experiment needs a second outline.');
+                textureB ??= gl.createTexture();
+                layoutB = bake(geometry.other, textureB);
+            }
         },
         render(frame) {
             const { width, height, time, pointer, drag, down, params, ink, paper } = frame;
@@ -136,6 +179,14 @@ export function createEngine(gl) {
             if (custom) return custom.render(frame);
             const { program, uniforms: u } = effect;
             gl.useProgram(program);
+            if (u.u_image) bindPhoto(u, frame.image);
+            if (layoutB) {
+                gl.activeTexture(gl.TEXTURE1);
+                gl.bindTexture(gl.TEXTURE_2D, textureB);
+                gl.uniform1i(u.u_fieldB, 1);
+                gl.uniform2fv(u.u_spanB, layoutB.span);
+                gl.uniform1f(u.u_aspectB, layoutB.aspect);
+            }
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(gl.TEXTURE_2D, texture);
             gl.uniform1i(u.u_field, 0);
@@ -160,6 +211,8 @@ export function createEngine(gl) {
             for (const { program } of programs.values()) gl.deleteProgram(program);
             gl.deleteFramebuffer(framebuffer);
             gl.deleteTexture(texture);
+            if (textureB) gl.deleteTexture(textureB);
+            if (photo) gl.deleteTexture(photo);
             gl.deleteVertexArray(vao);
             paint.dispose();
         }
