@@ -1,6 +1,8 @@
 // Pure font/outline import & export utilities (OpenType paths, UFO .glif, SVG).
 // Completely DOM-free so outline conversion and serialization can be unit-tested in Node.
 
+import { layoutGlyphs } from './typesetting.js';
+
 const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
 // Split at t=0.5 (de Casteljau) and fit each half with the 3/4 rule.
@@ -89,14 +91,43 @@ export function extractPathCommandsGeometry(commands) {
     });
 
     if (newCurves.length === 0) return null;
-    return { points: newPoints, curves: newCurves };
+    return {
+        points: newPoints,
+        curves: newCurves,
+        // Original control bounds, in 1000-em units for font runs.
+        bounds: {
+            width: bounds.maxX - bounds.minX, height: bounds.maxY - bounds.minY,
+            top: -bounds.minY, bottom: -bounds.maxY
+        }
+    };
 }
 
-// Extract normalized geometry for `text` from an opentype.js Font instance.
-export function extractFontGeometry(font, text) {
+// Apply spacing before normalization so it affects outlines, morphs and exports.
+export function extractFontGeometry(font, text, settings = {}) {
     if (!font || !text) return null;
-    const path = font.getPath(text, 0, 0, 1000);
-    return extractPathCommandsGeometry(path.commands);
+    if (!font.stringToGlyphs || !font.glyphs || !font.tables) {
+        return extractPathCommandsGeometry(font.getPath(text, 0, 0, 1000).commands);
+    }
+    const run = layoutGlyphs(font, text, settings);
+    const geometry = extractPathCommandsGeometry(run.flatMap(({ glyph, x }) => glyph.getPath(x, 0, 1000).commands));
+    if (!geometry) return null;
+    const last = run.at(-1);
+    const scale = 1000 / font.unitsPerEm;
+    const height = (key, ref) => {
+        const value = font.tables.os2?.[key];
+        if (value > 0) return value * scale;
+        // Some older fonts omit these fields. Use the flat reference
+        // glyphs when present and leave unavailable guides out.
+        const index = font.charToGlyphIndex(ref);
+        return index ? font.glyphs.get(index).getBoundingBox().y2 * scale : null;
+    };
+    geometry.metrics = {
+        advance: last.x + (last.glyph.advanceWidth || 0) * scale,
+        glyphs: run.length,
+        cap: height('sCapHeight', 'H'),
+        xHeight: height('sxHeight', 'x')
+    };
+    return geometry;
 }
 
 // The on-curve endpoint identifies the segment type in a UFO contour.

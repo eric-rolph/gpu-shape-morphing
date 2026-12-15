@@ -1,7 +1,7 @@
 // WebGL 2.0 renderer, interactive camera controls, and Context2D vector skeleton overlay.
 
 import { glyphPath, buildSVG, buildGlifXML } from './glyph-io.js';
-import { measure } from './specimens.js';
+import { measure, framePair } from './specimens.js';
 import { vertexShaderSource, fragmentShaderSource } from './shaders.js';
 import { MAX_CURVES } from './shapes.js';
 import { applyMorphFrame, createNormalsBuffer, detectKinks } from './morph.js';
@@ -246,6 +246,40 @@ function createCamera(canvas, invalidate) {
     return camera;
 }
 
+// Guides follow the baseline of the front outline and stay out of exports.
+function drawGuides(ctx, metrics, blend, view, dpr) {
+    const [from, to] = metrics;
+    if (!from || !to) return;
+    ctx.save();
+    const { width, height, paper, ink, scale } = view;
+    const inset = 12 * dpr;
+    ctx.font = `500 ${12 * dpr}px Instrument, sans-serif`;
+    ctx.lineWidth = dpr;
+    const labels = [];
+    for (const [key, title] of [['baseline', 'Baseline'], ['xHeight', 'x-height'], ['cap', 'Cap height']]) {
+        if (from[key] == null || to[key] == null) continue;
+        const center = from[key] + blend * (to[key] - from[key]);
+        const y = Math.round(view.y - center * scale) + .5;
+        if (y < 0 || y > height) continue;
+        ctx.setLineDash(key === 'baseline' ? [] : [4 * dpr, 4 * dpr]);
+        ctx.strokeStyle = ink;
+        ctx.globalAlpha = .5;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+        if (y < 53 * dpr || y > height - 50 * dpr || labels.some(line => Math.abs(line - y) < 18 * dpr)) continue;
+        labels.push(y);
+        if (width < 500 * dpr) continue;
+        ctx.globalAlpha = .95;
+        ctx.fillStyle = paper;
+        ctx.fillRect(inset * .5, y - 10 * dpr, ctx.measureText(title).width + inset, 20 * dpr);
+        ctx.fillStyle = ink;
+        ctx.fillText(title, inset, y + 4 * dpr);
+    }
+    ctx.restore();
+}
+
 // State changes coalesce into a single frame. A static specimen has no idle RAF loop.
 export function startRenderer(readControls) {
     const canvas = document.getElementById('webgl-canvas');
@@ -257,7 +291,7 @@ export function startRenderer(readControls) {
     const paperCtx = backdrop.getContext('2d', { willReadFrequently: true });
     const nodesCtx = overlay.getContext('2d');
     const camera = createCamera(canvas, invalidate);
-    let pair, points, normals, source, target, view;
+    let pair, points, curves, normals, source, target, view;
     let frame = null;
 
     function invalidate() {
@@ -300,14 +334,21 @@ export function startRenderer(readControls) {
             y: height / 2 + camera.y * dpr + scale * dy / 2,
             stroke: Math.max(dpr / scale, outline ? .01 : .0055)
         };
+        const geometry = framePair(pair, blend);
+        curves = geometry.curves;
+        if (points?.length !== geometry.points.length) {
+            points = geometry.points.map(() => ({ x: 0, y: 0 }));
+            normals = createNormalsBuffer(points.length);
+        }
         applyMorphFrame({
-            basePoints: pair.points, targetPoints: pair.targetPoints, curves: pair.curves,
+            basePoints: geometry.points, targetPoints: geometry.targetPoints, curves,
             currentPoints: points, normals, params: settings
         });
-        drawPaper(paperCtx, points, pair.curves, view, !paint);
-        paint?.(points, pair.curves, view, outline ? 4 : mode, flaws);
+        drawPaper(paperCtx, points, curves, view, !paint);
+        paint?.(points, curves, view, outline ? 4 : mode, flaws);
         nodesCtx.clearRect(0, 0, width, height);
-        if (skeleton) drawNodes(nodesCtx, points, pair.curves, view, dpr);
+        if (settings.guides) drawGuides(nodesCtx, pair.metrics, blend, view, dpr);
+        if (skeleton) drawNodes(nodesCtx, points, curves, view, dpr);
         if (settings.playing || settings.isBreathing) invalidate();
     }
 
@@ -342,8 +383,12 @@ export function startRenderer(readControls) {
             pair = compiled;
             source = measure(pair.points);
             target = measure(pair.targetPoints);
-            normals = createNormalsBuffer(pair.points.length);
-            points = pair.points.map(p => ({ x: p.x, y: p.y }));
+            if (pair.fixedScale) {
+                source = target = {
+                    width: Math.max(source.width, target.width),
+                    height: Math.max(source.height, target.height)
+                };
+            }
             camera.reset();
         },
         async exportFile(format, background) {
@@ -353,10 +398,10 @@ export function startRenderer(readControls) {
                 render(performance.now());
             }
             if (format === 'glif') {
-                return new Blob([buildGlifXML(points, pair.curves)], { type: 'application/xml' });
+                return new Blob([buildGlifXML(points, curves)], { type: 'application/xml' });
             }
             if (format === 'svg') {
-                return new Blob([buildSVG(points, pair.curves, { ...view, background })], { type: 'image/svg+xml' });
+                return new Blob([buildSVG(points, curves, { ...view, background })], { type: 'image/svg+xml' });
             }
             const image = document.createElement('canvas');
             image.width = view.width;

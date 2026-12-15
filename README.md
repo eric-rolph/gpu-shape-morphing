@@ -4,7 +4,7 @@
 [![GitHub Pages](https://img.shields.io/badge/Open-GitHub%20Pages-BCADFF)](https://eric-rolph.github.io/gpu-shape-morphing/)
 [![License: MIT](https://img.shields.io/badge/Code-MIT-34d399)](LICENSE)
 
-Draw a letter between two typefaces. TypeMorph pairs vector outlines, interpolates their control points and renders the result in a WebGL 2 fragment shader.
+Explore 128 letterform studies across 20 cuts from 15 type families. Drag a slider to see how a ligature joins, a figure drops below the baseline or the thick strokes of an O migrate from the sides to the top and bottom.
 
 ![TypeMorph showing a Kalnia R with a diagonal stack of outlined copies on lavender paper, alongside Unbounded and the adjustment controls](demo.png)
 
@@ -18,11 +18,29 @@ Draw a letter between two typefaces. TypeMorph pairs vector outlines, interpolat
 
 The canvas supports pointer dragging and wheel zoom. Click the zoom percentage to fit the artwork. **H** expands or restores the preview, **Esc** exits it and **Space** toggles playback when the canvas or page has focus. On narrow screens the preview stays in view while you scroll through the controls.
 
+## Specimen library
+
+**Browse all 128** opens the collection. Search by glyph, Unicode value (for example `U+0026`), designer, typeface or feature. Single characters are case-sensitive. Drag **Morph** to move every visible comparison at once. Click a card to load that position in the editor. Bookmark a study to keep it in **Saved** on this browser.
+
+The book icon above the letter opens a short observation, designer credits and a five-step proof. Select a step to inspect it on the canvas or download the strip as **Proof SVG**. Copy the page address to link to the original study. Custom edits are local to the current session.
+
+[Download the 36-page specimen book](src/TypeMorph-128.pdf) for all 640 outlines, a linked visual index and designer credits.
+
+| Collection | Try this |
+| --- | --- |
+| Kerning | Measure Kalnia’s **AV** with the kern off and on. The advance drops from 1911 to 1729 thousandths of an em. |
+| Ligatures | Look for the moment three crossbars meet in Syne’s **ffi**. Then compare Playfair’s **Ti**. |
+| Figure styles | Compare the lining and oldstyle forms of **1973**, or watch a dot appear inside BioRhyme’s zero. |
+| Optical size | Inspect the crossbar of **H** in Bodoni Moda at optical sizes 6 and 96, both at weight 750. |
+| Lookalikes | Tighten Literata’s **rn** until it begins to read as an **m**. |
+
+In **Type settings**, adjust kerning, ligatures, tracking and numeral forms independently at each end. **Advance** reports the total width of the shaped run, including sidebearings, in thousandths of an em. **Show type guides** draws the baseline, x-height and cap height. When a font omits the height metrics, the guides use the top of **x** and **H** if present. Guides stay out of artwork exports.
+
 ## Bring your own type
 
 **Import font** accepts TTF, OTF, WOFF and individual UFO GLIF files. Choose the source, target or both. Dropping a file on the canvas replaces the source. Imported files are parsed in the browser and remain available in the typeface pickers until the page reloads.
 
-The ten bundled typefaces are static Latin subsets. Coverage varies by family. GLIF imports need closed, decomposed contours. Quadratic contours support implied on-curve points. Cubic segments are approximated with two quadratics. A pair can contain up to 1,024 curves after alignment. If a pair exceeds the limit, try shorter text.
+The 20 bundled cuts are static Latin subsets. Coverage varies by family. GLIF imports need closed, decomposed contours. Quadratic contours support implied on-curve points. Cubic segments are approximated with two quadratics. A pair can contain up to 1,024 curves after alignment. If a pair exceeds the limit, try shorter text.
 
 ## Export
 
@@ -52,7 +70,9 @@ npm test
 
 ## How the engine works
 
-- [Outline loading](src/glyph-io.js) converts paths into centered quadratic Bézier contours. The [specimen library](src/specimens.js) supplies the two independent masters.
+- The [collection](src/collection.js) defines the two masters, settings and notes for each study. [Latin layout](src/typesetting.js) applies pair positioning and selected OpenType substitutions. Imported fonts with complex shaping requirements may need additional layout support.
+- [Outline loading](src/glyph-io.js) converts paths into centered quadratic Bézier contours. [Master preparation](src/specimens.js) keeps a common em scale and baseline for the same text in related cuts. For spacing changes, intact glyphs move without resizing.
+- [Ligature alignment](src/ligatures.js) can split a joined form into corresponding letter bodies for the transition, then restore the original contour at the endpoint. Unsupported joins use the general matcher. A small notch may be visible partway through a join.
 - [Contour alignment](src/bezier.js) matches rings by winding, position and size. Unmatched rings collapse to their centroids. Dynamic time warping aligns local anchors, and de Casteljau subdivision splits curves without changing their endpoints or shape. Near the texture limit, count equalization and cyclic alignment use fewer segments. Very different masters can still cross or fold during interpolation.
 - [Deformation](src/morph.js) interpolates the shared topology, applies tension and optional breathing, offsets strokes along their normals and shears the result. Weight offsets fade with appearing and disappearing counters.
 - [Rendering](src/renderer.js) packs curves into a two-row RGBA32F texture. Inspired by Eric Lengyel's Slug algorithm, the [fragment shader](src/shaders.js) uses a nonzero winding test and analytic distance to the curves. Bounding boxes skip unnecessary work. Edge filtering uses the projected size of a pixel. Canvas 2D draws the echo layers and optional node overlay. Static specimens stop requesting frames until a control, camera or viewport changes.

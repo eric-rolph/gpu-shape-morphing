@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>TypeMorph — GPU Font Engine</title>
-    <meta name="description" content="Draw a letter between two typefaces. Mix glyphs, play the transition and export a custom vector or print.">
+    <meta name="description" content="Explore 128 type studies, compare OpenType features, morph letterforms and export your own vector proofs.">
     <meta property="og:title" content="TypeMorph — GPU Font Engine">
     <meta property="og:description" content="A real-time type specimen editor for blending letterforms in the browser.">
     <meta property="og:image" content="https://raw.githubusercontent.com/eric-rolph/gpu-shape-morphing/master/demo.png">
@@ -14,6 +14,7 @@
     <link rel="icon" type="image/svg+xml" href="./src/mark.svg">
     <link rel="preload" href="./src/fonts/instrumentsans.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="./src/studio.css">
+    <link rel="stylesheet" href="./src/library.css">
     <script defer src="./src/vendor/opentype.min.js"></script>
     <script type="module" src="./main.js"></script>
 </head>
@@ -66,6 +67,13 @@
                     </div>
                 </div>
             </div>
+            <div class="study-controls" hidden>
+                <button id="previous" title="Previous specimen" aria-label="Previous specimen"><svg><use href="#left-icon"/></svg></button>
+                <button id="study" aria-haspopup="dialog" aria-description="View study notes and five-step proof" title="View study notes and five-step proof">
+                    <svg><use href="#book-icon"/></svg><span></span>
+                </button>
+                <button id="next" title="Next specimen" aria-label="Next specimen"><svg><use href="#right-icon"/></svg></button>
+            </div>
             <button class="expand" id="expand" aria-label="Expand preview" title="Expand preview (H)" aria-pressed="false">
                 <svg><use href="#expand-icon"/></svg>
             </button>
@@ -85,7 +93,10 @@
             <section class="masters">
                 <div class="section-heading">
                     <h2>Glyphs</h2>
-                    <button id="swap"><svg><use href="#swap-icon"/></svg>Swap</button>
+                    <div class="glyph-actions">
+                        <button id="settings" aria-expanded="false" aria-controls="type-options" title="Kerning, ligatures, tracking and figures"><svg><use href="#options-icon"/></svg>Type settings</button>
+                        <button id="swap"><svg><use href="#swap-icon"/></svg>Swap</button>
+                    </div>
                 </div>
                 <div class="master">
                     <input id="live-text" type="text" title="Type up to six characters for the source" aria-label="Source text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="6" value="R">
@@ -100,6 +111,20 @@
                         <span><strong>Unbounded</strong><small>ExtraBold</small></span>
                         <svg class="chevron"><use href="#down"/></svg>
                     </button>
+                </div>
+                <div id="type-options" hidden>
+                    <table>
+                        <thead><tr><td></td><th>Source</th><th>Target</th></tr></thead>
+                        <tbody>
+                            <tr><th>Kerning</th><td></td><td></td></tr>
+                            <tr><th>Ligatures</th><td></td><td></td></tr>
+                            <tr><th>Tracking</th><td></td><td></td></tr>
+                            <tr><th>Figures</th><td></td><td></td></tr>
+                            <tr id="advances"><th>Advance</th><td></td><td></td></tr>
+                        </tbody>
+                    </table>
+                    <small>Tracking and advance use thousandths of an em.</small>
+                    <label class="option">Show type guides <input id="guides" type="checkbox" role="switch" aria-description="Baseline, x-height and cap height"></label>
                 </div>
                 <p id="invalid" role="status"></p>
                 <div class="blend">
@@ -157,13 +182,62 @@
 
         <section class="library" aria-label="Specimens">
             <div class="section-heading">
-                <h2>Specimens</h2>
-                <button id="shuffle"><svg><use href="#shuffle-icon"/></svg>Shuffle</button>
+                <h2><label class="shelf-label"><span>Specimens</span>
+                    <svg class="chevron"><use href="#down"/></svg>
+                    <select id="shelf" aria-label="Specimen collection"></select>
+                </label></h2>
+                <div class="browse-actions">
+                    <button id="shuffle" aria-label="Shuffle specimens" title="Shuffle specimens"><svg><use href="#shuffle-icon"/></svg><span>Shuffle</span></button>
+                    <button id="browse" aria-haspopup="dialog"><svg><use href="#grid-icon"/></svg><span>Browse all</span></button>
+                </div>
             </div>
             <div id="specimens"></div>
         </section>
     </main>
 
+    <dialog id="library" aria-labelledby="index-title">
+        <header>
+            <h2 id="index-title">Specimen library</h2>
+            <a id="book" href="./src/TypeMorph-128.pdf" download aria-label="Download the specimen book PDF" title="Download the 36-page specimen book">
+                <svg><use href="#download"/></svg><span>Specimen book</span> PDF
+            </a>
+            <label class="find">
+                <svg><use href="#search-icon"/></svg>
+                <input type="search" id="search" aria-label="Search specimens" placeholder="Glyphs, typefaces, designers…" autocomplete="off">
+            </label>
+            <button class="dismiss" aria-label="Close library" autofocus><svg><use href="#close-icon"/></svg></button>
+        </header>
+        <div class="catalog">
+            <nav aria-label="Collections"></nav>
+            <section class="results" aria-label="Filtered specimens">
+                <div class="tools">
+                    <h3 id="current-filter"></h3>
+                    <select id="mobile-filter" aria-label="Filter collection"></select>
+                    <label class="scrub">Morph
+                        <input type="range" min="0" max="100" value="0" step="1" id="scrubber" aria-label="Morph all previews">
+                        <output for="scrubber">0%</output>
+                    </label>
+                </div>
+                <div id="catalog-grid"></div>
+                <p id="no-results" role="status"></p>
+            </section>
+        </div>
+    </dialog>
+    <dialog id="proof" aria-labelledby="proof-title">
+        <header>
+            <h2 id="proof-title"></h2>
+            <button class="save" aria-pressed="false"><svg><use href="#bookmark-icon"/></svg><span>Save</span></button>
+            <button class="dismiss" aria-label="Close proof" autofocus><svg><use href="#close-icon"/></svg></button>
+        </header>
+        <p class="study-note"></p>
+        <div class="steps" role="group" aria-label="Choose a morph position"></div>
+        <div class="credits"></div>
+        <footer>
+            <button id="save-sheet"><svg><use href="#download"/></svg>Proof SVG</button>
+            <button id="proof-back" aria-label="Previous proof"><svg><use href="#left-icon"/></svg></button>
+            <button id="proof-next" aria-label="Next proof"><svg><use href="#right-icon"/></svg></button>
+        </footer>
+    </dialog>
     <dialog id="dialog" aria-labelledby="dialog-title">
         <div class="section-heading">
             <h2 id="dialog-title"></h2>
@@ -193,7 +267,9 @@
             <button id="btn-export"><b>GLIF</b>UFO glyph outline<svg><use href="#download"/></svg></button>
         </div>
         <div id="about-panel" hidden>
+            <p>Open <b>Browse all</b> to search the collection. Drag the library’s Morph slider to compare several studies. Click the book above the artwork for notes, designer credits and a five-step proof.</p>
             <p>TypeMorph blends the outlines of two glyphs in real time. Pick a specimen or type up to six characters in either box. Choose two typefaces and drag Morph to draw the letters in between.</p>
+            <p>Open <b>Type settings</b> to change kerning, ligatures, tracking or figures at either end. Show type guides to see the baseline, x-height and cap height. Guides stay out of exports.</p>
             <p>Press play to cycle between them. Drag the canvas to pan, scroll to zoom and click the percentage to fit. Double-click an adjustment to reset it.</p>
             <p>Open Echo to change the number, spacing and angle of the copies. Choose Solid to see the glyph on its own. For a distance field, select SDF and export a PNG.</p>
             <dl>
@@ -209,6 +285,13 @@
     <div id="status" role="status"></div>
 
     <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="icons">
+        <symbol id="grid-icon" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+        <symbol id="bookmark-icon" viewBox="0 0 24 24"><path d="M5.5 3h13v18L12 17l-6.5 4z"/></symbol>
+        <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10.3" cy="10.3" r="7.3"/><path d="m16 16 5 5"/></symbol>
+        <symbol id="options-icon" viewBox="0 0 24 24"><path d="M2 7h4m4 0h12M2 17h12m4 0h4"/><circle cx="8" cy="7" r="2.4"/><circle cx="16" cy="17" r="2.4"/></symbol>
+        <symbol id="left-icon" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
+        <symbol id="right-icon" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
+        <symbol id="book-icon" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
         <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M3 15v5h18v-5"/></symbol>
         <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v13m-6-6 6 6 6-6M3 16v5h18v-5"/></symbol>
         <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6m0-10v.8" stroke-width="2.2"/></symbol>

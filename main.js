@@ -1,5 +1,6 @@
-import { typefaces, specimens, measure, geometry, preparePair, readFile, loadFont } from './src/specimens.js';
-import { glyphPath } from './src/glyph-io.js';
+import { typefaces, preparePair, readFile, loadFont } from './src/specimens.js';
+import { featureNames } from './src/collection.js';
+import { mountLibrary, settingsName, thumbnail } from './src/library.js';
 import { startRenderer } from './src/renderer.js';
 
 const byId = id => document.getElementById(id);
@@ -23,7 +24,7 @@ let playing = false;
 let direction = 1;
 let lastTime;
 let imported = 0;
-let active;
+let collection;
 let timer;
 
 function notify(message) {
@@ -52,7 +53,7 @@ function readControls(now) {
         weightX: byId('weight-x').valueAsNumber, weightY: byId('weight-y').valueAsNumber,
         tension: byId('tension').valueAsNumber, slant: Math.tan(byId('slant').valueAsNumber * Math.PI / 180),
         isBreathing: byId('breathing').checked, skeleton: byId('show-skeleton').checked,
-        flaws: byId('show-flaws').checked, mode: Number(mode.value),
+        guides: byId('guides').checked, flaws: byId('show-flaws').checked, mode: Number(mode.value),
         effect, ink: ink.value, paper: paper.value,
         copies: byId('copies').valueAsNumber, spread: byId('spread').valueAsNumber / 100,
         angle: byId('angle').valueAsNumber * Math.PI / 180
@@ -168,22 +169,80 @@ dialog.onclick = event => {
         event.clientY < box.top || event.clientY > box.bottom)) dialog.close();
 };
 
-function markSelection(button) {
-    active?.setAttribute('aria-pressed', 'false');
-    active = button;
-    active?.setAttribute('aria-pressed', 'true');
+function download(blob, filename) {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+const optionPanel = byId('type-options');
+const optionsButton = byId('settings');
+optionsButton.onclick = () => {
+    optionPanel.hidden = !optionPanel.hidden;
+    optionsButton.setAttribute('aria-expanded', !optionPanel.hidden);
+};
+const settingsControls = ['kerning', 'ligatures', 'tracking', 'feature'].map((key, row) => {
+    const cells = optionPanel.querySelector('tbody').rows[row].cells;
+    const inputs = [0, 1].map(i => {
+        const control = document.createElement(key === 'feature' ? 'select' : 'input');
+        const name = cells[0].textContent.toLowerCase();
+        control.setAttribute('aria-label', (i ? 'Target ' : 'Source ') + name);
+        if (key === 'feature') {
+            control.add(new Option('Default', ''));
+            for (const [tag, label] of Object.entries(featureNames)) control.add(new Option(label, tag));
+        } else if (key === 'tracking') {
+            control.type = 'number';
+            control.min = -200;
+            control.max = 500;
+            control.step = 1;
+        } else {
+            control.type = 'checkbox';
+        }
+        control.onchange = () => {
+            const value = key === 'tracking' ? Math.round(Math.min(500, Math.max(-200, control.valueAsNumber || 0))) :
+                key === 'feature' ? control.value : control.checked;
+            try {
+                editMaster(i, { settings: { ...masters[i].settings, [key]: value } });
+            } catch (err) {
+                syncSettings();
+                byId('invalid').textContent = err.message;
+            }
+        };
+        cells[i + 1].append(control);
+        return control;
+    });
+    return { key, inputs };
+});
+function syncSettings() {
+    for (const { key, inputs } of settingsControls) {
+        inputs.forEach((control, i) => {
+            const { face, settings = {} } = masters[i];
+            control.disabled = !!face.geometry;
+            if (key === 'feature') {
+                const tags = face.font?.tables.gsub?.features.map(f => f.tag) || [];
+                for (const option of control.options) option.disabled = !!option.value && !tags.includes(option.value);
+                control.value = settings.feature || '';
+            } else if (key === 'tracking') control.value = settings.tracking || 0;
+            else control.checked = settings[key] !== false;
+        });
+    }
 }
 
 // Replace both masters transactionally. An unsupported character or overly
 // complex pair never corrupts the last successfully compiled outline.
-function applyPair(next) {
-    const compiled = preparePair(next);
+function applyPair(next, compiled = preparePair(next)) {
     masters = next;
     byId('webgl-canvas').setAttribute('aria-label', masters.map(m =>
         (m.face.geometry ? '' : m.text + ' in ') + m.face.name).join(' morphing into '));
     renderer.setPair(compiled);
     byId('invalid').textContent = '';
-    for (const [i, { face, text }] of masters.entries()) {
+    syncSettings();
+    const guides = byId('guides');
+    guides.disabled = !compiled.metrics.every(Boolean);
+    if (guides.disabled) guides.checked = false;
+    for (const [i, { face, text, settings = {} }] of masters.entries()) {
         const input = inputs[i];
         input.disabled = !!face.geometry;
         input.hidden = input.disabled;
@@ -192,11 +251,17 @@ function applyPair(next) {
         const value = text;
         if (input.value !== value) input.value = value;
         input.style.setProperty('--face', face.family || 'inherit');
-        const advance = face.font?.getAdvanceWidth(value, 1) || 1;
+        input.style.fontKerning = settings.kerning === false ? 'none' : 'normal';
+        input.style.fontVariantLigatures = settings.ligatures === false ? 'none' : 'common-ligatures';
+        input.style.fontFeatureSettings = settings.feature ? `"${settings.feature}"` : 'normal';
+        input.style.letterSpacing = ((settings.tracking || 0) / 1000) + 'em';
+        const metrics = compiled.metrics[i];
+        byId('advances').cells[i + 1].textContent = metrics ? Math.round(metrics.advance) : '—';
+        const advance = metrics ? Math.max(.5, (metrics.advance + (settings.tracking || 0)) / 1000) : 1;
         input.style.setProperty('--size', Math.max(10, 54 / advance) + 'px');
         input.removeAttribute('aria-invalid');
         pickers[i].querySelector('strong').textContent = face.name;
-        pickers[i].querySelector('small').textContent = face.style;
+        pickers[i].querySelector('small').textContent = [face.style, settingsName(settings)].filter(Boolean).join(' · ');
     }
 }
 
@@ -204,21 +269,9 @@ function editMaster(index, replacement) {
     const next = masters.slice();
     next[index] = { ...masters[index], ...replacement };
     applyPair(next);
-    markSelection(null);
+    collection.detach();
     setPlaying(false);
     setBlend(index);
-}
-
-function thumbnail({ points, curves }) {
-    const { width, height } = measure(points);
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', `${-width / 2} ${-height / 2} ${width} ${height}`);
-    svg.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS(svg.namespaceURI, 'path');
-    path.setAttribute('d', glyphPath(points, curves));
-    path.setAttribute('transform', 'scale(1 -1)');
-    svg.append(path);
-    return svg;
 }
 
 function openPicker(index) {
@@ -241,7 +294,7 @@ function openPicker(index) {
         item.append(sample, label);
         item.onclick = () => {
             try {
-                editMaster(index, { face });
+                editMaster(index, { face, settings: {} });
                 dialog.close();
             } catch (err) {
                 byId('error').textContent = err.message;
@@ -273,52 +326,22 @@ inputs.forEach((input, i) => {
 });
 byId('swap').onclick = () => {
     applyPair([...masters].reverse());
-    markSelection(null);
+    collection.detach();
 };
 
-function loadPreset(item, text, button) {
-    applyPair([item.from, item.to].map(id => ({ face: faces.get(id), text })));
-    markSelection(button);
+function loadPreset(item, blend) {
+    applyPair(item.masters, item.pair);
     setPlaying(false);
-    setBlend(0);
+    setBlend(blend);
     axes.forEach(resetAxis);
-    for (const box of document.querySelectorAll('aside input[type=checkbox]')) box.checked = false;
-    ink.value = '#111111';
+    for (const box of document.querySelectorAll('.display input[type=checkbox]')) box.checked = false;
+    ink.value = item.ink;
     paper.value = item.paper;
     mode.value = '0';
-    effect = 'echo';
+    effect = item.effect;
     echoSettings.forEach(input => input.ondblclick());
     updateStyle();
 }
-
-function renderLibrary(shuffle = false) {
-    const list = byId('specimens');
-    const previous = [...list.children];
-    list.replaceChildren();
-    for (const item of specimens) {
-        const face = faces.get(item.from);
-        if (!face || !faces.has(item.to)) continue;
-        const choices = item.letters.replace(previous[list.children.length]?.dataset.letter ?? '', '');
-        const text = shuffle ? choices[Math.floor(Math.random() * choices.length)] : item.letters[0];
-        const shape = geometry({ face, text });
-        const button = document.createElement('button');
-        button.className = 'specimen';
-        button.dataset.letter = text;
-        button.style.backgroundColor = item.paper;
-        button.setAttribute('aria-pressed', 'false');
-        button.title = `${text} · ${face.name} to ${faces.get(item.to).name}`;
-        button.setAttribute('aria-label', button.title);
-        button.append(thumbnail(shape));
-        button.onclick = () => loadPreset(item, text, button);
-        list.append(button);
-    }
-    if (!list.children.length) throw new Error('No specimens could load. Refresh the page to try again.');
-    const index = shuffle ? Math.floor(Math.random() * list.children.length) : 0;
-    const selected = list.children[index];
-    selected.click();
-    list.scrollLeft = selected.offsetLeft - list.clientWidth / 2;
-}
-byId('shuffle').onclick = () => renderLibrary(true);
 
 byId('import').onclick = () => {
     byId('destination').value = '0';
@@ -342,7 +365,7 @@ async function importFile(file) {
         });
         applyPair(next);
         faces.set(face.id, face);
-        markSelection(null);
+        collection.detach();
         setPlaying(false);
         setBlend(destination === '1' ? 1 : 0);
         dialog.close();
@@ -381,11 +404,7 @@ for (const [id, format] of [['btn-export', 'glif'], ['btn-export-svg', 'svg'], [
         try {
             const paperEnabled = byId('include-paper').checked || mode.value === '3';
             const blob = await renderer.exportFile(format, paperEnabled);
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(blob);
-            link.download = `typemorph-${Math.round(blend.valueAsNumber * 100)}.${format}`;
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+            download(blob, `typemorph-${Math.round(blend.valueAsNumber * 100)}.${format}`);
             dialog.close();
         } catch (err) {
             byId('error').textContent = err.message;
@@ -403,7 +422,7 @@ expand.onclick = () => {
     expand.title = label + ' (H)';
 };
 window.addEventListener('keydown', event => {
-    if (dialog.open || event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
+    if (document.querySelector('dialog[open]') || event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
     if (event.key === 'Escape' && !styles.hidden) {
         showStyles(false);
         return styleButton.focus();
@@ -418,7 +437,7 @@ window.addEventListener('keydown', event => {
 });
 
 async function initialize() {
-    const controls = document.querySelectorAll('aside input, aside button, #shuffle, #export, #import');
+    const controls = document.querySelectorAll('aside input, aside button, #shuffle, #browse, #shelf, #export, #import');
     controls.forEach(control => { control.disabled = true; });
     axes.forEach(updateAxis);
     updateStyle();
@@ -430,7 +449,13 @@ async function initialize() {
     for (const result of loaded) {
         if (result.status === 'fulfilled') faces.set(result.value.id, result.value);
     }
-    renderLibrary();
+    collection = mountLibrary(faces, {
+        load: loadPreset, notify, download,
+        selectBlend(value) {
+            setPlaying(false);
+            setBlend(value);
+        }
+    });
     controls.forEach(control => { control.disabled = false; });
     byId('show-flaws').disabled = mode.disabled;
     if (faces.size !== typefaces.length) notify('Some typefaces could not load.');
