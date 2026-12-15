@@ -1,81 +1,146 @@
-# GPU Font Engine (Real-Time Vector Morphing)
+# GPU Font Engine
 
 [![Deploy to Pages](https://github.com/eric-rolph/gpu-shape-morphing/actions/workflows/pages.yml/badge.svg)](https://github.com/eric-rolph/gpu-shape-morphing/actions/workflows/pages.yml)
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-38bdf8?logo=github)](https://eric-rolph.github.io/gpu-shape-morphing/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-34d399)](LICENSE)
+[![GitHub Pages](https://img.shields.io/badge/Open-GitHub%20Pages-BCADFF)](https://eric-rolph.github.io/gpu-shape-morphing/)
+[![License: MIT](https://img.shields.io/badge/Code-MIT-34d399)](LICENSE)
 
-> A blazing fast, zero-dependency WebGL 2.0 demonstration of rendering and morphing complex vector shapes purely with mathematics in the fragment shader. **[Launch Live WebGL Demo →](https://eric-rolph.github.io/gpu-shape-morphing/)**
+Explore **32 moving prints** across eight WebGL 2 experiments. Inspect the outlines, compare 128 pairs in TypeMorph or build a distance-field atlas from your own font. The browser reads the font files locally. There is no build step.
 
-![Demo](demo.png)
+![Three rotating bands of Kalnia type in the GPU Font Engine playground](demo.png)
 
-## Why This Exists
+## Playground
 
-Traditional font rendering parses bezier curves on the CPU, triangulates them, and pushes vertices to the GPU. Or it relies on precomputed Signed Distance Field (SDF) texture atlases which lose infinite zoom clarity or take up valuable memory. 
+Run `python -m http.server 10101 --bind 127.0.0.1` in the repository and [open the playground](http://127.0.0.1:10101/). Open [All 32 prints](http://127.0.0.1:10101/?view=prints) to browse by experiment or typeface.
 
-Inspired by Eric Lengyel's brilliant **Slug** rendering algorithm, this project evaluates the mathematical equations of quadratic Bezier curves **natively in the fragment shader**. It mathematically determines the pixel boundary coverage using the standard `fwidth` derivative technique, meaning no textures, no triangulation preprocessing, and flawless visual fidelity at any scale.
+Try the [chrome œ](http://127.0.0.1:10101/?demo=chrome&plate=oe), the [stacked asterisk](http://127.0.0.1:10101/?demo=contours&plate=asterisk) or the [Literata ffi](http://127.0.0.1:10101/?demo=lens&plate=hooks). Click the typeface name for the designer credit, original shapes and a note about the drawing. **Show points** exposes the quadratic segments sent to the renderer. The Overprint link opens a related TypeMorph proof.
 
-## Features
+| Experiment | Try it | How it works |
+| --- | --- | --- |
+| [Type orbit](http://127.0.0.1:10101/?demo=orbit) | Spin the lettering sideways or drag down to look into the rings. | [Two cylinder intersections](src/orbit.js) project the same text onto front and back faces. |
+| [Liquid chrome](http://127.0.0.1:10101/?demo=chrome) | Tilt the light and change the bevel. | [Distance gradients](src/surfaces.js) give the surface its reflective highlights. |
+| [Wave press](http://127.0.0.1:10101/?demo=wave) | Change the number of lines in a moving poster. | [Warped texture coordinates](src/displays.js) bend the baseline and invert alternating rows as their contours fill in. |
+| [Particle field](http://127.0.0.1:10101/?demo=particles) | Brush across the type, release and watch it reassemble. | [Transform feedback](src/particles.js) stores particle positions and velocities on the GPU. |
+| [Contour map](http://127.0.0.1:10101/?demo=contours) | Pull the rings around a letter or a number. | [Bands of equal distance](src/surfaces.js) trace the edges inside and outside the glyph. |
+| [Rolling clock](http://127.0.0.1:10101/?demo=clock) | Compare the same time in different cuts. Drag across the clock to change the time. | [Ten cached digits](src/displays.js) supply six independently animated positions. |
+| [Halftone print](http://127.0.0.1:10101/?demo=halftone) | Pull apart the plates and change the dot pitch. | [Rotated screens](src/surfaces.js) simulate the overlap of two inks. |
+| [Glyph lens](http://127.0.0.1:10101/?demo=lens) | Inspect an edge at a low sample resolution. | [The orange contour](src/displays.js) shows the zero crossing over a magnified pixel grid. |
 
-- 🏎️ **Atlas-Free Rendering:** Mathematically exact curve distance roots (no precomputed SDF atlases — curve data rides in a tiny RGBA32F data texture, sidestepping fragment uniform limits and scaling to 1024 curves).
-- 🧮 **Exact Vector AA:** Perfect anti-aliasing handled via analytic derivatives.
-- 🔡 **Glyph Interpolation (Master Blending):** Morph between two arbitrary glyph outlines — the built-in pair, two typed font glyphs, or imported UFO masters. Contours are paired by area, curve counts equalized with *exact* de Casteljau subdivision (zero shape error at blend 0/1), orientation and ring phase aligned, and unmatched counters collapse to points. Every intermediate instance exports as a UFO .glif — a browser-native instance interpolator.
-- 🧬 **Dynamic Structure Morphing:** Modulate Bezier anchor points dynamically at 60 FPS in pure JavaScript without triggering any expensive tessellation overhead.
-- 🌬️ **Algorithmic Weight:** Inflate or deflate shapes simply by dynamically offsetting normals at runtime.
-- ✂️ **Convex-Hull Culling:** Per-pixel bounding-box rejection skips the cubic root solve (and ray test) for curves that provably cannot affect the pixel.
-- 🔁 **UFO Round-Trip:** .glif import honors UFO point types (including TrueType implied on-curve midpoints), so exported instances re-import losslessly.
+Open **Customize** to change the text, cut, colors or effect parameters. The clock uses the digits of the selected font. **Import font** accepts TTF, OTF and WOFF files. Each of the four variations keeps its edits until you reload. The URL links to the original setting and excludes custom edits and imported fonts. **Reset** restores just the current variation.
 
-## Quick Start
+Use **← →** to switch experiments, **↑ ↓** to change variations, **Space** to pause and **H** to expand the preview. The information button explains the current shader and reports its curve count. **Save frame** exports the artwork as a PNG. Where browser recording is available, the video button records the canvas for up to 12 seconds. Click it again to finish early. Recordings contain no audio or controls.
 
-You don't need `npm`, `yarn`, or a heavy build pipeline. It's a single raw HTML/JS/WebGL native application.
+The playground starts paused when reduced motion is requested. Without WebGL 2 it shows still previews and links to the Canvas 2D editor.
 
-1. Clone the repository.
-2. Serve the directory with any local HTTP server:
-   ```bash
-   python -m http.server 10101
-   # or
-   npx http-server -p 10101
-   ```
-3. Open `http://localhost:10101` in your browser.
+## Build a font atlas
 
-## Architecture
+Open **Atlas builder**, choose a cut, enter up to 96 distinct characters and choose a 64, 96 or 128 pixel cell. Download the PNG and JSON together. An imported font from Customize is also available in the builder.
 
-This project strictly follows the principle of providing geometry to the GPU in the rawest mathematical form:
+- Treat the PNG as linear data. For a sampled red channel in [0, 1], `(red - 0.5) * pixelRange` is signed distance in texture pixels, positive inside.
+- `atlasBounds` gives padded pixel edges measured from the top left. `planeBounds` places that rectangle relative to the pen on the baseline in em units, with positive y up.
+- Move the pen by `advance`, even for a space with null plane bounds. The builder exports individual glyphs and their advances. Apply kerning or shaping separately. Thin strokes can lose detail in a single-channel 8-bit texture. Try larger cells for display faces.
 
-### 1. The Geometry
-A stylized letter "A" is constructed in `src/shapes.js` out of 10 contiguous Quadratic Bezier Curves (drop a `.ttf`/`.otf`/`.glif` to replace it — up to 1024 curves).
-The JavaScript loop reads UI sliders and runs mathematical shifts (Glyph Morph lerps toward the target master, Tension drops peaks, Weight expands normal radii, Slant applies shear matrices), then packs the control points into a 1024×2 RGBA32F data texture on every `requestAnimationFrame` tick. A data texture (rather than uniform arrays) keeps the shader under the fragment-uniform limits of mobile and Apple GPUs.
+## Use the renderer on your own canvas
 
-### 1b. The Interpolation Compiler
-Master blending needs both outlines to share one curve topology. When either master changes, a small compiler runs once (never per frame):
+The [engine](src/engine.js) bakes signed distances into two channels of a WebGL texture from the original quadratic curves. A new word needs a new field. Animation and color changes reuse the existing texture. This internal field uses negative distances inside, while the exported atlas uses white inside.
 
-1. **Contour split:** each outline is cut into closed rings at positional discontinuities.
-2. **Pairing:** rings are matched largest-area-first (outers to outers, counters to counters); a missing partner becomes a point-contour at its mate's centroid, so extra holes grow in or collapse out.
-3. **Count equalization:** the shorter ring of each pair is subdivided with exact de Casteljau splits (longest segment first). Subdivision never moves the curve locus, so both masters still render *exactly* at blend 0 and 1 — this is interpolation between true outlines, not resamplings.
-4. **Alignment:** rings are reversed to matching orientation, then cyclically rotated to the phase that minimizes squared start-point distance — preventing twisted morphs.
+Save the following as an HTML file beside `index.html` and open it through the local server. It draws one frame with the same shader as the playground.
 
-The render loop then lerps control points and the fragment shader evaluates the in-between glyph analytically. Any blend position can be exported as a UFO `.glif` instance.
+```html
+<canvas id="preview" width="960" height="540"></canvas>
+<script src="./src/vendor/opentype.min.js"></script>
+<script type="module">
+    import { createEngine } from './src/engine.js';
+    import { typefaces, loadFont } from './src/specimens.js';
+    import { scenes, outlineFor, rgb } from './src/scenes.js';
 
-### 2. The Fragment Engine
-The WebGL fragment shader performs two critical mathematical functions simultaneously for every pixel:
-1. **Ray Intersection Winding:** It casts an implicit ray across the Bezier formulas to determine if the pixel is functionally *Inside* or *Outside* the vector path using the Non-Zero winding rule.
-2. **Shortest Unsigned Distance:** Using algebraic cubic root finding, it computes the exact mathematical distance to the closest Bezier limit for anti-aliasing bounds.
-
-Before either evaluation, each curve is tested against the bounding box of its control points (the convex-hull property guarantees the curve stays inside it), so off-screen or distant curves cost almost nothing.
-
-The values are mapped to `smoothstep(fwidth(signed), -fwidth(signed), signed)` to return perfectly anti-aliased sub-pixel pixel coverage geometry.
-
-## Testing
-
-The pure geometry, morphing, texture-packing, and outline I/O modules under `src/` have zero runtime dependencies and can be tested directly with Node's built-in test runner (Node 20+):
-
-```bash
-node --test tests/*.test.js
+    const canvas = document.getElementById('preview');
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
+    if (!gl) throw new Error('WebGL 2 is required.');
+    const engine = createEngine(gl);
+    const scene = scenes.find(s => s.id === 'orbit');
+    const cut = typefaces.find(f => f.id === scene.font);
+    const response = await fetch(`./src/fonts/${cut.id}.woff`);
+    const face = loadFont(cut, await response.arrayBuffer());
+    engine.setScene(scene, outlineFor(scene, face, scene.text));
+    engine.render({
+        width: canvas.width, height: canvas.height, time: 0,
+        pointer: [0, 0], drag: [0, 0], down: false,
+        ink: rgb(scene.ink), paper: rgb(scene.paper),
+        params: scene.controls.map(c => c.value)
+    });
+</script>
 ```
 
-## Contributing
+For motion, call `render` from `requestAnimationFrame` with elapsed seconds in `time`. Coordinates for `pointer` and `drag` are relative to the center in canvas-height units, positive y up. Set `clock` to local seconds since midnight for the clock. Call `engine.dispose()` when the renderer is no longer needed.
 
-This is a proof-of-concept for real-time typeface manipulation geometry. If you want to replace the `basePoints` with a complete font interpreter or a TrueType-to-quadratic parser, pull requests are warmly welcomed!
+## TypeMorph
 
-## License
+[Open TypeMorph](http://127.0.0.1:10101/?view=type) or [browse the library](http://127.0.0.1:10101/?view=type#library). The editor includes 128 studies across 20 cuts from 15 families.
 
-MIT © 2026 
+1. Click a specimen. The opening **R** moves from Kalnia's curved leg and high contrast to the blunt strokes of Unbounded.
+2. Type up to six characters in either glyph box. Click a family name to pick another typeface for that end of the morph. Editing a glyph brings its endpoint into view.
+3. Drag **Morph** or press play. Try the same letter in both families first, then experiment with different letters. **Swap** reverses the pair.
+4. Adjust horizontal and vertical weight independently. **Slant** shears the outline. **Tension** rounds joins on the left and straightens curves on the right. Double-click a slider to reset it.
+5. Open **Echo** to set the copy count, spread and angle. Try **Solid** to study the silhouette or **Outline** to see the contours. Use the two color wells to set ink and paper.
+
+The canvas supports pointer dragging and wheel zoom. Click the zoom percentage to fit the artwork. **H** expands or restores the preview, **Esc** exits it and **Space** toggles playback when the canvas or page has focus. On narrow screens the preview stays in view while you scroll through the controls.
+
+## Specimen library
+
+**Browse all 128** opens the collection. Search by glyph, Unicode value (for example `U+0026`), designer, typeface or feature. Single characters are case-sensitive. Drag **Morph** to move every visible comparison at once. Click a card to load that position in the editor. Bookmark a study to keep it in **Saved** on this browser.
+
+Switch to **Pair** to set the original runs at the same type size, side by side or on consecutive lines. **Overprint** aligns their origins and baselines. Red belongs to the first run, blue to the second and dark violet to both. Try [Kalnia’s AV with kerning off and on](http://127.0.0.1:10101/?view=type&proof=overprint#two-diagonals).
+
+The book icon above the letter opens the observation and designer credits. In **Morph**, select one of the five steps to inspect the result on the canvas. In **Pair** or **Overprint**, compare advances in em. Download the current view as **Proof SVG** or copy its address to share that proof. Custom edits are local to the current session.
+
+[Download the 36-page specimen book](src/TypeMorph-128.pdf) for all 640 outlines, a linked visual index and designer credits.
+
+| Collection | Try this |
+| --- | --- |
+| Kerning | Measure Kalnia’s **AV** with the kern off and on. The advance drops from 1911 to 1729 thousandths of an em. |
+| Ligatures | Look for the moment three crossbars meet in Syne’s **ffi**. Then compare Playfair’s **Ti**. |
+| Figure styles | Compare the lining and oldstyle forms of **1973**, or watch a dot appear inside BioRhyme’s zero. |
+| Optical size | Inspect the crossbar of **H** in Bodoni Moda at optical sizes 6 and 96, both at weight 750. |
+| Lookalikes | Tighten Literata’s **rn** until it begins to read as an **m**. |
+
+In **Type settings**, adjust kerning, ligatures, tracking and numeral forms independently at each end. **Advance** reports the total width of the shaped run, including sidebearings, in thousandths of an em. **Show type guides** draws the baseline, x-height and cap height. When a font omits the height metrics, the guides use the top of **x** and **H** if present. Guides stay out of artwork exports.
+
+## Bring your own type
+
+**Import font** accepts TTF, OTF, WOFF and individual UFO GLIF files. Choose the source, target or both. Dropping a file on the canvas replaces the source. Imported files are parsed in the browser and remain available in the typeface pickers until the page reloads.
+
+The 20 bundled cuts are static Latin subsets. Coverage varies by family. GLIF imports need closed, decomposed contours. Quadratic contours support implied on-curve points. Cubic segments are approximated with two quadratics. A pair can contain up to 1,024 curves after alignment. If a pair exceeds the limit, try shorter text.
+
+## Export
+
+| Format | Contents |
+| --- | --- |
+| SVG | Scalable artwork with the current framing, ink, outline or echo settings |
+| PNG | The rendered canvas at its backing resolution, including the selected GPU effect |
+| GLIF | A single UFO glyph with the current interpolated outline and adjustments, independent of camera and echo copies |
+
+Uncheck **Include background** for a transparent canvas around the SVG or PNG artwork. Echo copies retain their paper fill. For a raw grayscale distance field, select **Rendering → SDF** and export a PNG. The contour has value 0.5, with higher values inside. Node handles stay out of exports.
+
+## Rendering and tests
+
+In TypeMorph, a Canvas 2D fallback keeps editing, playback and export available without WebGL 2. Newsprint, subpixel rendering, SDF and kink highlighting require the GPU renderer.
+
+Run the test suite with Node 22 or newer.
+
+```sh
+npm test
+```
+
+## How the engine works
+
+- The [print settings](src/plates.js) tie each scene to a cut, text, color pair, effect settings and a related library study. Each [still](src/previews) is a frame from the corresponding live effect.
+- The [collection](src/collection.js) defines the two masters, settings and notes for each study. [Latin layout](src/typesetting.js) applies pair positioning and selected OpenType substitutions. Imported fonts with complex shaping requirements may need additional layout support.
+- [Outline loading](src/glyph-io.js) converts paths into centered quadratic Bézier contours. [Master preparation](src/specimens.js) keeps a common em scale and baseline for the same text in related cuts. For spacing changes, intact glyphs move without resizing.
+- [Ligature alignment](src/ligatures.js) can split a joined form into corresponding letter bodies for the transition, then restore the original contour at the endpoint. Unsupported joins use the general matcher. A small notch may be visible partway through a join.
+- [Contour alignment](src/bezier.js) matches rings by winding, position and size. Unmatched rings collapse to their centroids. Dynamic time warping aligns local anchors, and de Casteljau subdivision splits curves without changing their endpoints or shape. Near the texture limit, count equalization and cyclic alignment use fewer segments. Very different masters can still cross or fold during interpolation.
+- [Deformation](src/morph.js) interpolates the shared topology, applies tension and optional breathing, offsets strokes along their normals and shears the result. Weight offsets fade with appearing and disappearing counters.
+- [Rendering](src/renderer.js) packs curves into a two-row RGBA32F texture. Inspired by Eric Lengyel's Slug algorithm, the [fragment shader](src/shaders.js) uses a nonzero winding test and analytic distance to the curves. Bounding boxes skip unnecessary work. Edge filtering uses the projected size of a pixel. Canvas 2D draws the echo layers and optional node overlay. Static specimens stop requesting frames until a control, camera or viewport changes.
+
+## Credits and licensing
+
+The application code is [MIT licensed](LICENSE). The [typeface directory](src/fonts/README.md) lists font projects, axis settings and SIL Open Font License notices. The bundled [opentype.js](https://github.com/opentypejs/opentype.js) browser build is version 1.3.4, distributed under its [MIT license](src/vendor/opentype.LICENSE.txt).

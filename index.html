@@ -1,411 +1,446 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GPU Real-Time Shape Morphing | WebGL Font Engine</title>
-    <meta name="description" content="A blazing fast WebGL 2.0 demonstration of rendering and morphing vector shapes purely with mathematics in the fragment shader, inspired by Slug.">
-    
-    <!-- Open Graph & Twitter Social Metrics -->
-    <meta property="og:title" content="GPU Real-Time Shape Morphing">
-    <meta property="og:description" content="A zero-dependency WebGL fragment shader analytical font rendering engine.">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GPU Font Engine</title>
+    <meta name="description" content="Try 32 moving type specimens across eight WebGL experiments. Compare outlines in 128 type studies and export font atlases.">
+    <meta property="og:title" content="GPU Font Engine">
+    <meta property="og:description" content="An interactive collection of GPU typography experiments, tools and specimens.">
     <meta property="og:image" content="https://raw.githubusercontent.com/eric-rolph/gpu-shape-morphing/master/demo.png">
-    <meta property="og:url" content="https://github.com/eric-rolph/gpu-shape-morphing">
+    <meta property="og:url" content="https://eric-rolph.github.io/gpu-shape-morphing/">
     <meta name="twitter:card" content="summary_large_image">
-    
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.gstatic.com https://cdn.jsdelivr.net; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; img-src 'self' data: blob:;">
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2309090b'/%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23a855f7'/%3E%3Cstop offset='100%25' stop-color='%236366f1'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M32 10 L52 54 H42 L37.5 43 H26.5 L22 54 H12 Z M32 23 L29 35 H35 Z' fill='url(%23g)' fill-rule='evenodd'/%3E%3C/svg%3E">
-    <!-- Modern Font for the UI -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <!-- OpenType.js Library (pinned — @latest is a supply-chain / breakage risk) -->
-    <script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
-    <style>
-        :root {
-            --bg-color: #09090b;
-            --text-main: #f4f4f5;
-            --text-muted: rgba(255, 255, 255, 0.5);
-            --primary: #6366f1;
-            --secondary: #a855f7;
-            --panel-bg: rgba(24, 24, 27, 0.4);
-            --panel-border: rgba(255, 255, 255, 0.08);
-            --track-bg: rgba(255, 255, 255, 0.1);
-            --track-bg-focus: rgba(255, 255, 255, 0.2);
-        }
-
-        body {
-            margin: 0;
-            overflow: hidden;
-            background-color: var(--bg-color);
-            font-family: 'Inter', sans-serif;
-            color: var(--text-main);
-        }
-
-        #webgl-canvas {
-            display: block;
-            width: 100vw;
-            height: 100vh;
-            will-change: transform;
-        }
-
-        /* Modern Glassmorphic UI Panel */
-        .controls-panel {
-            box-sizing: border-box;
-            position: absolute;
-            top: 24px;
-            right: 24px;
-            width: 320px;
-            max-height: calc(100vh - 48px);
-            overflow-y: auto;
-            scrollbar-width: thin;
-            scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
-            background: var(--panel-bg);
-            -webkit-backdrop-filter: blur(20px);
-            backdrop-filter: blur(20px);
-            border: 1px solid var(--panel-border);
-            border-radius: 20px;
-            padding: 20px 22px;
-            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
-            z-index: 10;
-        }
-
-        .controls-panel h1 {
-            margin: 0 0 6px 0;
-            font-size: 19px;
-            font-weight: 600;
-            letter-spacing: -0.02em;
-            background: linear-gradient(135deg, #a855f7, #6366f1);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-
-        .controls-panel p {
-            font-size: 12px;
-            color: rgba(255, 255, 255, 0.6);
-            margin: 0 0 14px 0;
-            line-height: 1.45;
-        }
-
-        .control-group {
-            margin-bottom: 14px;
-        }
-
-        .control-group label {
-            display: flex;
-            justify-content: space-between;
-            font-size: 11px;
-            font-weight: 500;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            margin-bottom: 8px;
-            color: rgba(255, 255, 255, 0.82);
-            cursor: pointer;
-        }
-
-        .value-display {
-            color: #a855f7;
-            font-weight: 600;
-        }
-
-        /* Custom Modern Sliders */
-        input[type=range] {
-            -webkit-appearance: none;
-            width: 100%;
-            background: transparent;
-            outline: none;
-            cursor: pointer;
-        }
-
-        input[type=range]::-webkit-slider-thumb {
-            -webkit-appearance: none;
-            height: 20px;
-            width: 20px;
-            border-radius: 50%;
-            background: #fff;
-            margin-top: -8px;
-            box-shadow: 0 2px 10px rgba(99, 102, 241, 0.6);
-            border: 2px solid #6366f1;
-            transition: transform 0.1s ease;
-            will-change: transform;
-        }
-        
-        input[type=range]::-webkit-slider-thumb:hover, input[type=range]:focus::-webkit-slider-thumb {
-            transform: scale(1.15);
-        }
-
-        input[type=range]::-webkit-slider-runnable-track {
-            width: 100%;
-            height: 4px;
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 4px;
-            transition: background 0.3s ease;
-        }
-        
-        input[type=range]:focus::-webkit-slider-runnable-track {
-            background: rgba(255, 255, 255, 0.2);
-        }
-
-        /* Toggle Switch */
-        .toggle-wrapper {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-top: 10px;
-            padding-top: 10px;
-            border-top: 1px solid rgba(255, 255, 255, 0.06);
-        }
-
-        .toggle-label {
-            font-size: 13px;
-            font-weight: 500;
-            color: rgba(255, 255, 255, 0.9);
-            cursor: pointer;
-        }
-
-        .switch {
-            position: relative;
-            display: inline-block;
-            width: 44px;
-            height: 24px;
-            flex-shrink: 0;
-        }
-
-        .switch input {
-            opacity: 0;
-            width: 0;
-            height: 0;
-        }
-
-        .slider {
-            position: absolute;
-            cursor: pointer;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background-color: rgba(255, 255, 255, 0.12);
-            transition: .3s;
-            border-radius: 24px;
-        }
-
-        .slider:before {
-            position: absolute;
-            content: "";
-            height: 18px;
-            width: 18px;
-            left: 3px;
-            bottom: 3px;
-            background-color: #fff;
-            transition: transform 0.3s cubic-bezier(0.4, 0.0, 0.2, 1);
-            border-radius: 50%;
-            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
-            will-change: transform;
-        }
-
-        input:checked + .slider {
-            background-color: #6366f1;
-        }
-
-        input:focus + .slider {
-            box-shadow: 0 0 1px #6366f1;
-        }
-
-        input:checked + .slider:before {
-            transform: translateX(20px);
-        }
-        .select-modern {
-            width: 100%;
-            background: rgba(255, 255, 255, 0.05);
-            color: white;
-            border: 1px solid var(--panel-border);
-            padding: 8px 10px;
-            border-radius: 8px;
-            outline: none;
-            cursor: pointer;
-            margin-top: 4px;
-            font-family: 'Inter', sans-serif;
-            font-size: 13px;
-        }
-
-        .select-modern option {
-            background: #18181b;
-            color: #fff;
-        }
-
-        .input-modern {
-            width: 100%;
-            background: rgba(255, 255, 255, 0.05);
-            color: white;
-            border: 1px solid var(--panel-border);
-            padding: 10px 12px;
-            border-radius: 8px;
-            outline: none;
-            margin-top: 8px;
-            font-family: 'Inter', sans-serif;
-            font-size: 16px;
-            font-weight: 600;
-            box-sizing: border-box;
-            transition: border 0.3s ease;
-        }
-        .input-modern:focus {
-            border-color: #6366f1;
-        }
-
-        /* Drag and Drop Zone */
-        .drop-overlay {
-            position: fixed;
-            top: 0; left: 0; right: 0; bottom: 0;
-            background: rgba(99, 102, 241, 0.2);
-            backdrop-filter: blur(4px);
-            display: none;
-            justify-content: center;
-            align-items: center;
-            z-index: 100;
-            border: 4px dashed #6366f1;
-            box-sizing: border-box;
-            transition: all 0.3s ease;
-        }
-        .drop-overlay.active {
-            display: flex;
-        }
-        .drop-overlay h2 {
-            font-size: 32px;
-            font-weight: 600;
-            color: white;
-            text-shadow: 0 4px 12px rgba(0,0,0,0.5);
-        }
-        .btn-modern {
-            width: 100%;
-            background: linear-gradient(135deg, #6366f1, #a855f7);
-            color: white;
-            border: none;
-            padding: 10px 0;
-            border-radius: 8px;
-            font-size: 13px;
-            font-weight: 600;
-            font-family: 'Inter', sans-serif;
-            cursor: pointer;
-            margin-top: 14px;
-            transition: transform 0.2s ease, box-shadow 0.2s ease;
-            box-shadow: 0 4px 15px rgba(99, 102, 241, 0.4);
-        }
-        .btn-modern:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 20px rgba(99, 102, 241, 0.6);
-        }
-        .btn-modern:active {
-            transform: translateY(1px);
-        }
-    </style>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; img-src 'self' data: blob:;">
+    <link rel="icon" type="image/svg+xml" href="./src/mark.svg">
+    <link rel="preload" href="./src/fonts/instrumentsans.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="./src/studio.css">
+    <link rel="stylesheet" href="./src/library.css">
+    <script defer src="./src/vendor/opentype.min.js"></script>
+    <link rel="stylesheet" href="./src/gallery.css">
+    <script type="module" src="./src/boot.js"></script>
 </head>
 <body>
-    <main>
-        <canvas id="webgl-canvas" aria-label="Interactive morphing vector canvas"></canvas>
-        <canvas id="overlay-canvas" style="position: absolute; top: 0; left: 0; pointer-events: none; width: 100vw; height: 100vh;"></canvas>
-
-        <section class="controls-panel" aria-labelledby="panel-heading">
-            <h1 id="panel-heading">GPU Font Engine</h1>
-            <p>Real-time vector morphing implemented purely in a WebGL fragment shader. Drag <b>Glyph Morph</b> to interpolate between two glyph masters. Drop a <b>.glif</b> or <b>.ttf/.otf</b> file to load real outlines. Scroll to Zoom, Drag to Pan!</p>
-
-            <form onsubmit="return false;">
-                <div class="control-group" id="live-text-container" style="display: none;">
-                    <label for="live-text">
-                        <span>Glyph Masters (Source / Target)</span>
-                    </label>
-                    <input type="text" id="live-text" class="input-modern" value="A" maxlength="6" title="Source glyph master — type characters to morph live!">
-                    <input type="text" id="morph-target" class="input-modern" value="B" maxlength="6" title="Target glyph master for the Glyph Morph slider">
+    <div id="gallery" hidden>
+        <header class="engine-head">
+            <h1><img src="./src/mark.svg" width="43" height="36" alt="">GPU Font Engine</h1>
+            <nav aria-label="Engine tools">
+                <button id="all-plates" aria-haspopup="dialog"><svg><use href="#grid-icon"/></svg>All 32<span> prints</span></button>
+                <a href="?view=type">TypeMorph</a>
+                <a href="?view=type#library">Specimens</a>
+                <button id="open-atlas" aria-haspopup="dialog">Atlas builder</button>
+            </nav>
+            <a class="source" href="https://github.com/eric-rolph/gpu-shape-morphing" target="_blank" rel="noopener" aria-label="GitHub repository">
+                GitHub<svg><use href="#out-icon"/></svg>
+            </a>
+        </header>
+        <main id="playground">
+            <div class="workbench">
+                <section id="screen" aria-label="Live experiment">
+                    <img id="poster" alt="" src="./src/previews/orbit.webp">
+                    <canvas id="art" role="img" aria-label="Live GPU type" hidden></canvas>
+                    <div class="stage-caption">
+                        <div class="scene-title">
+                            <h2 id="scene-title" aria-live="polite">Type orbit</h2>
+                            <button id="explain" aria-label="About this experiment" aria-haspopup="dialog" title="Proof and notes"><svg><use href="#info"/></svg></button>
+                        </div>
+                        <button id="byline" aria-haspopup="dialog" title="View proof and typeface credits">
+                            <span id="plate-face" aria-live="polite"></span><svg><use href="#book-icon"/></svg>
+                        </button>
+                    </div>
+                    <div id="plates" role="group" aria-label="Type variations"></div>
+                    <div class="stage-tools">
+                        <button id="customize" aria-label="Customize" aria-controls="controls" aria-expanded="false"><svg><use href="#options-icon"/></svg><span>Customize</span></button>
+                        <button id="focus" title="Expand preview (H)" aria-label="Expand preview" aria-pressed="false"><svg><use href="#expand-icon"/></svg></button>
+                    </div>
+                    <div id="transport">
+                        <button id="motion" aria-label="Pause" title="Pause (Space)"><svg><use href="#pause"/></svg></button>
+                        <label class="speed">
+                            <select id="tempo" aria-label="Playback speed">
+                                <option value=".25">0.25×</option><option value=".5">0.5×</option>
+                                <option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+                            </select>
+                            <svg><use href="#down"/></svg>
+                        </label>
+                        <div class="hint"><svg><use href="#drag-icon"/></svg><span id="hint">Drag to rotate</span></div>
+                    </div>
+                    <div id="output">
+                        <button id="record" aria-label="Record up to 12 seconds of video" title="Record up to 12 seconds of video" hidden><svg><use href="#video-icon"/></svg><span></span></button>
+                        <button id="capture" aria-label="Save frame as PNG" title="Save frame as PNG"><svg><use href="#download"/></svg><span>Save frame</span></button>
+                    </div>
+                    <p role="status" id="gpu-message" hidden></p>
+                </section>
+                <div id="controls" hidden>
+                    <div class="rack-title">
+                        <h2>Customize</h2>
+                        <button id="restore-scene"><svg><use href="#undo"/></svg>Reset</button>
+                        <button id="shut" aria-label="Close controls"><svg><use href="#close-icon"/></svg></button>
+                    </div>
+                    <div class="rack-content">
+                        <label id="word-label">Text<input type="text" id="word" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+                        <label>Typeface<select id="cut"></select></label>
+                        <button id="local-font"><svg><use href="#upload"/></svg>Import font</button>
+                        <input id="local-file" aria-label="Choose a local font" type="file" accept=".ttf,.otf,.woff" hidden>
+                        <p id="bad-word" role="status"></p>
+                        <div class="swatches">
+                            <label><input id="color1" type="color">Ink</label>
+                            <button id="reverse" aria-label="Swap colors"><svg><use href="#swap-icon"/></svg></button>
+                            <label><input id="color2" type="color">Paper</label>
+                        </div>
+                        <div id="params"></div>
+                    </div>
                 </div>
-
-                <div class="control-group">
-                    <label for="glyph-blend">
-                        <span>Glyph Morph (A &#8646; B)</span>
-                        <span class="value-display" id="glyph-blend-val">0.00</span>
-                    </label>
-                    <input type="range" id="glyph-blend" name="glyph-blend" min="0" max="1" step="0.01" value="0" title="Interpolate between the source and target glyph masters">
-                </div>
-
-                <div class="control-group">
-                    <label for="weight-x">
-                        <span>Stem Weight (X)</span>
-                        <span class="value-display" id="weight-x-val">0.00</span>
-                    </label>
-                    <input type="range" id="weight-x" name="weight-x" min="-0.20" max="0.40" step="0.01" value="0.0" title="Independent horizontal stroke contrast extrusion">
-                </div>
-
-                <div class="control-group">
-                    <label for="weight-y">
-                        <span>Crossbar Weight (Y)</span>
-                        <span class="value-display" id="weight-y-val">0.00</span>
-                    </label>
-                    <input type="range" id="weight-y" name="weight-y" min="-0.20" max="0.40" step="0.01" value="0.0" title="Independent vertical stroke contrast extrusion">
-                </div>
-
-                <div class="control-group">
-                    <label for="slant">
-                        <span>Slant (Italic)</span>
-                        <span class="value-display" id="slant-val">0.00</span>
-                    </label>
-                    <input type="range" id="slant" name="slant" min="-0.6" max="0.6" step="0.05" value="0.0" title="Adjust the italic shear slant">
-                </div>
-
-                <div class="control-group">
-                    <label for="render-mode">
-                        <span>Optical Engine Mode</span>
-                    </label>
-                    <select id="render-mode" class="select-modern" name="render-mode" title="Simulate low-DPI screen bleeding or ClearType AA">
-                        <option value="0">Vector Perfect (Analytic)</option>
-                        <option value="1">Newsprint (Ink Bleed Physics)</option>
-                        <option value="2">ClearType (Subpixel RGB AA)</option>
-                        <option value="3">SDF Data Field (TextMeshPro)</option>
-                    </select>
-                </div>
-
-                <div class="control-group">
-                    <label for="tension">
-                        <span>Tension (Morph)</span>
-                        <span class="value-display" id="tension-val">0.00</span>
-                    </label>
-                    <input type="range" id="tension" name="tension" min="0.0" max="1.0" step="0.01" value="0.0" title="Apply abstract vertex tension to morph the base shape">
-                </div>
-
-                <div class="toggle-wrapper">
-                    <label for="show-flaws" class="toggle-label">Inspect Vector Flaws (Kinks)</label>
-                    <label class="switch">
-                        <input type="checkbox" id="show-flaws" name="show-flaws" title="Highlights mathematical tangents causing inflection overlap">
-                        <span class="slider" aria-hidden="true"></span>
-                    </label>
-                </div>
-
-                <div class="toggle-wrapper">
-                    <label for="show-skeleton" class="toggle-label">Inspect Vector Skeleton</label>
-                    <label class="switch">
-                        <input type="checkbox" id="show-skeleton" name="show-skeleton" title="Overlay the exact mathematical anchor constraints via Context2D">
-                        <span class="slider" aria-hidden="true"></span>
-                    </label>
-                </div>
-
-                <div class="toggle-wrapper">
-                    <label for="breathing" class="toggle-label">Continuous Breathing</label>
-                    <label class="switch">
-                        <input type="checkbox" id="breathing" name="breathing" title="Toggle automatic subtle pulsing animation">
-                        <span class="slider" aria-hidden="true"></span>
-                    </label>
-                </div>
-
-                <button type="button" id="btn-export" class="btn-modern">Export Morph as .glif UFO</button>
-                <div style="display: flex; gap: 8px;">
-                    <button type="button" id="btn-export-svg" class="btn-modern" style="background: rgba(255,255,255,0.1); margin-top: 8px;">Vector .SVG</button>
-                    <button type="button" id="btn-export-png" class="btn-modern" style="background: rgba(255,255,255,0.1); margin-top: 8px;">Bitmap .PNG</button>
-                </div>
-            </form>
-        </section>
-        
-        <div id="drop-zone" class="drop-overlay">
-            <h2>Drop Font File (.glif, .ttf, .otf) Here</h2>
+            </div>
+            <nav id="experiments" aria-label="Experiments"></nav>
+        </main>
+        <dialog id="print-wall" aria-labelledby="wall-title">
+            <header>
+                <h2 id="wall-title">32 prints</h2>
+                <select id="sort-prints" aria-label="Group prints by">
+                    <option value="scene">By experiment</option>
+                    <option value="type">By typeface</option>
+                </select>
+                <button class="dismiss" aria-label="Close prints" autofocus><svg><use href="#close-icon"/></svg></button>
+            </header>
+            <div id="prints"></div>
+        </dialog>
+        <dialog id="explanation" aria-labelledby="explainer-title">
+            <header><h2 id="explainer-title">Type orbit</h2><button class="dismiss" aria-label="Close"><svg><use href="#close-icon"/></svg></button></header>
+            <div class="plate-notes">
+                <section>
+                    <div id="plain-proof">
+                        <svg id="proof-drawing" role="img" aria-label="Type proof"></svg>
+                        <button id="proof-lines" aria-pressed="false">Show points</button>
+                    </div>
+                    <h3 id="current-cut"></h3>
+                    <p id="designer"></p>
+                </section>
+                <section>
+                    <p id="observation"></p>
+                    <a id="related" target="_blank" rel="noopener"></a>
+                    <p id="what"></p>
+                    <p id="how"></p>
+                    <dl>
+                        <dt>Source curves</dt><dd id="curve-count"></dd>
+                        <dt>Frame size</dt><dd id="frame-size"></dd>
+                    </dl>
+                    <a id="source-file" target="_blank" rel="noopener">View source on GitHub<svg><use href="#out-icon"/></svg></a>
+                </section>
+            </div>
+            <p class="shortcuts">Use ← → for experiments, ↑ ↓ for variations, Space to pause and H to expand.</p>
+        </dialog>
+        <dialog id="atlas" aria-labelledby="atlas-title">
+            <header><h2 id="atlas-title">Atlas builder</h2><button class="dismiss" aria-label="Close atlas builder"><svg><use href="#close-icon"/></svg></button></header>
+            <p>Pack glyphs into a signed distance texture for a game or graphics project. The JSON file pairs each character with its placement and advance.</p>
+            <div class="atlas-settings">
+                <label>Typeface<select id="atlas-cut"></select></label>
+                <label>Cell size<select id="cell-size"><option value="64">64 px</option><option value="96" selected>96 px</option><option value="128">128 px</option></select></label>
+            </div>
+            <label>Characters<textarea id="charset" rows="2" maxlength="96" spellcheck="false">ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:!?&amp;@</textarea></label>
+            <div id="sheet"></div>
+            <div id="sheet-status" role="status"></div>
+            <footer>
+                <button class="primary" id="pack">Build atlas</button>
+                <button id="texture" disabled><svg><use href="#download"/></svg>PNG</button>
+                <button id="metrics" disabled><svg><use href="#download"/></svg>JSON</button>
+            </footer>
+        </dialog>
+    </div>
+    <div id="studio" hidden>
+    <header class="masthead">
+        <h1><a href="./" title="Back to GPU Font Engine" aria-label="Back to GPU Font Engine"><svg><use href="#left-icon"/></svg><img src="./src/mark.svg" width="42" height="36" alt=""></a>TypeMorph</h1>
+        <div class="actions">
+            <button id="about" aria-label="About TypeMorph" aria-haspopup="dialog">
+                <svg><use href="#info"/></svg><span>About</span>
+            </button>
+            <button id="import" aria-label="Import font or glyph" aria-haspopup="dialog">
+                <svg><use href="#upload"/></svg><span>Import font</span>
+            </button>
+            <button id="export" aria-haspopup="dialog" class="primary">
+                Export<svg><use href="#download"/></svg>
+            </button>
         </div>
+    </header>
+
+    <main>
+        <section class="stage" aria-label="Live specimen">
+            <canvas id="backdrop" aria-hidden="true"></canvas>
+            <canvas id="webgl-canvas" role="img" aria-label="Morphing glyph"></canvas>
+            <canvas id="overlay-canvas" aria-hidden="true"></canvas>
+            <div class="style-menu">
+                <button class="effect" id="effect-button" aria-description="Specimen style" title="Specimen style" aria-controls="styles" aria-expanded="false">
+                    <svg><use id="style-icon" href="#echo"/></svg>
+                    <span>Echo</span>
+                    <svg class="chevron"><use href="#down"/></svg>
+                </button>
+                <div id="styles" hidden>
+                    <div id="effect" role="group" aria-label="Specimen style">
+                        <button data-style="solid" aria-pressed="false"><svg><use href="#solid"/></svg>Solid</button>
+                        <button data-style="echo" aria-pressed="true"><svg><use href="#echo"/></svg>Echo</button>
+                        <button data-style="outline" aria-pressed="false"><svg><use href="#outline"/></svg>Outline</button>
+                    </div>
+                    <div id="echo-settings">
+                        <div class="axis">
+                            <label for="copies">Copies <output for="copies"></output></label>
+                            <input id="copies" type="range" min="1" max="24" value="13">
+                        </div>
+                        <div class="axis">
+                            <label for="spread">Spread <output for="spread"></output></label>
+                            <input id="spread" type="range" min="5" max="100" value="52">
+                        </div>
+                        <div class="axis">
+                            <label for="angle">Angle <output for="angle"></output></label>
+                            <input id="angle" type="range" min="-180" max="180" value="21">
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="study-controls" hidden>
+                <button id="previous" title="Previous specimen" aria-label="Previous specimen"><svg><use href="#left-icon"/></svg></button>
+                <button id="study" aria-haspopup="dialog" aria-description="View study notes and five-step proof" title="View study notes and five-step proof">
+                    <svg><use href="#book-icon"/></svg><span></span>
+                </button>
+                <button id="next" title="Next specimen" aria-label="Next specimen"><svg><use href="#right-icon"/></svg></button>
+            </div>
+            <button class="expand" id="expand" aria-label="Expand preview" title="Expand preview (H)" aria-pressed="false">
+                <svg><use href="#expand-icon"/></svg>
+            </button>
+            <div class="colors">
+                <label title="Ink color"><input type="color" id="ink" value="#111111" aria-label="Ink color"></label>
+                <button id="invert" aria-label="Swap ink and paper" title="Swap ink and paper"><svg><use href="#swap-icon"/></svg></button>
+                <label title="Paper color"><input type="color" id="paper" value="#bfadff" aria-label="Paper color"></label>
+            </div>
+            <div class="zoom">
+                <button id="minus" aria-label="Zoom out"><svg><use href="#minus-icon"/></svg></button>
+                <button id="zoom" title="Fit to view" aria-description="Fit to view">100%</button>
+                <button id="plus" aria-label="Zoom in"><svg><use href="#plus-icon"/></svg></button>
+            </div>
+        </section>
+
+        <aside aria-label="Type controls">
+            <section class="masters">
+                <div class="section-heading">
+                    <h2>Glyphs</h2>
+                    <div class="glyph-actions">
+                        <button id="settings" aria-expanded="false" aria-controls="type-options" title="Kerning, ligatures, tracking and figures"><svg><use href="#options-icon"/></svg>Type settings</button>
+                        <button id="swap"><svg><use href="#swap-icon"/></svg>Swap</button>
+                    </div>
+                </div>
+                <div class="master">
+                    <input id="live-text" type="text" title="Type up to six characters for the source" aria-label="Source text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="6" value="R">
+                    <button class="typeface" id="source-face" aria-description="Select a source typeface" aria-haspopup="dialog">
+                        <span><strong>Kalnia</strong><small>Expanded Bold</small></span>
+                        <svg class="chevron"><use href="#down"/></svg>
+                    </button>
+                </div>
+                <div class="master">
+                    <input id="morph-target" type="text" title="Type up to six characters for the target" aria-label="Target text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="6" value="R">
+                    <button class="typeface" id="target-face" aria-description="Select a target typeface" aria-haspopup="dialog">
+                        <span><strong>Unbounded</strong><small>ExtraBold</small></span>
+                        <svg class="chevron"><use href="#down"/></svg>
+                    </button>
+                </div>
+                <div id="type-options" hidden>
+                    <table>
+                        <thead><tr><td></td><th>Source</th><th>Target</th></tr></thead>
+                        <tbody>
+                            <tr><th>Kerning</th><td></td><td></td></tr>
+                            <tr><th>Ligatures</th><td></td><td></td></tr>
+                            <tr><th>Tracking</th><td></td><td></td></tr>
+                            <tr><th>Figures</th><td></td><td></td></tr>
+                            <tr id="advances"><th>Advance</th><td></td><td></td></tr>
+                        </tbody>
+                    </table>
+                    <small>Tracking and advance use thousandths of an em.</small>
+                    <label class="option">Show type guides <input id="guides" type="checkbox" role="switch" aria-description="Baseline, x-height and cap height"></label>
+                </div>
+                <p id="invalid" role="status"></p>
+                <div class="blend">
+                    <button id="play" class="primary" title="Play morph (Space)" aria-label="Play morph">
+                        <svg><use href="#play-icon"/></svg>
+                    </button>
+                    <div class="timeline">
+                        <label for="glyph-blend">Morph <output id="glyph-blend-val" for="glyph-blend">0%</output></label>
+                        <input type="range" id="glyph-blend" min="0" max="1" step=".001" value="0">
+                    </div>
+                </div>
+            </section>
+
+            <section class="axes">
+                <div class="section-heading">
+                    <h2>Adjustments</h2>
+                    <button id="reset"><svg><use href="#undo"/></svg>Reset</button>
+                </div>
+                <div class="axis">
+                    <label for="weight-x">Horizontal weight <output id="weight-x-val" for="weight-x"></output></label>
+                    <input type="range" id="weight-x" min="-.08" max=".08" step=".001" value="0">
+                </div>
+                <div class="axis">
+                    <label for="weight-y">Vertical weight <output id="weight-y-val" for="weight-y"></output></label>
+                    <input type="range" id="weight-y" min="-.08" max=".08" step=".001" value="0">
+                </div>
+                <div class="axis">
+                    <label for="slant">Slant <output id="slant-val" for="slant"></output></label>
+                    <input type="range" id="slant" min="-30" max="30" step="1" value="0">
+                </div>
+                <div class="axis">
+                    <label for="tension">Tension <output id="tension-val" for="tension"></output></label>
+                    <input type="range" id="tension" min="-1" max="1" step=".01" value="0">
+                </div>
+            </section>
+            <section class="display">
+                <div class="section-heading">
+                    <h2>Rendering</h2>
+                    <label class="mode">
+                        <select id="render-mode" aria-label="Rendering mode">
+                            <option value="0">Vector</option>
+                            <option value="1">Newsprint</option>
+                            <option value="2">Subpixel</option>
+                            <option value="3">SDF</option>
+                        </select>
+                        <svg class="chevron"><use href="#down"/></svg>
+                    </label>
+                </div>
+                <label class="option">Show nodes <input id="show-skeleton" type="checkbox" role="switch"></label>
+                <label class="option">Highlight kinks <input id="show-flaws" type="checkbox" role="switch"></label>
+                <label class="option">Breathing <input id="breathing" type="checkbox" role="switch"></label>
+                <small id="fallback" hidden>Canvas preview active. GPU effects need WebGL 2.</small>
+            </section>
+        </aside>
+
+        <section class="library" aria-label="Specimens">
+            <div class="section-heading">
+                <h2><label class="shelf-label"><span>Specimens</span>
+                    <svg class="chevron"><use href="#down"/></svg>
+                    <select id="shelf" aria-label="Specimen collection"></select>
+                </label></h2>
+                <div class="browse-actions">
+                    <button id="shuffle" aria-label="Shuffle specimens" title="Shuffle specimens"><svg><use href="#shuffle-icon"/></svg><span>Shuffle</span></button>
+                    <button id="browse" aria-haspopup="dialog"><svg><use href="#grid-icon"/></svg><span>Browse all</span></button>
+                </div>
+            </div>
+            <div id="specimens"></div>
+        </section>
     </main>
 
-    <!-- The main application script -->
-    <script type="module" src="main.js"></script>
-    <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "cff9f5872e544bc196bd422e80367df6"}'></script><!-- End Cloudflare Web Analytics -->
+    <dialog id="library" aria-labelledby="index-title">
+        <header>
+            <h2 id="index-title">Specimen library</h2>
+            <a id="book" href="./src/TypeMorph-128.pdf" download aria-label="Download the specimen book PDF" title="Download the 36-page specimen book">
+                <svg><use href="#download"/></svg><span>Specimen book</span> PDF
+            </a>
+            <label class="find">
+                <svg><use href="#search-icon"/></svg>
+                <input type="search" id="search" aria-label="Search specimens" placeholder="Glyphs, typefaces, designers…" autocomplete="off">
+            </label>
+            <button class="dismiss" aria-label="Close library" autofocus><svg><use href="#close-icon"/></svg></button>
+        </header>
+        <div class="catalog">
+            <nav aria-label="Collections"></nav>
+            <section class="results" aria-label="Filtered specimens">
+                <div class="tools">
+                    <h3 id="current-filter"></h3>
+                    <select id="mobile-filter" aria-label="Filter collection"></select>
+                    <label class="scrub">Morph
+                        <input type="range" min="0" max="100" value="0" step="1" id="scrubber" aria-label="Morph all previews">
+                        <output for="scrubber">0%</output>
+                    </label>
+                </div>
+                <div id="catalog-grid"></div>
+                <p id="no-results" role="status"></p>
+            </section>
+        </div>
+    </dialog>
+    <dialog id="proof" aria-labelledby="proof-title">
+        <header>
+            <h2 id="proof-title"></h2>
+            <button class="save" aria-pressed="false"><svg><use href="#bookmark-icon"/></svg><span>Save</span></button>
+            <button class="dismiss" aria-label="Close proof" autofocus><svg><use href="#close-icon"/></svg></button>
+        </header>
+        <p class="study-note"></p>
+        <div class="steps" role="group" aria-label="Choose a morph position"></div>
+        <div class="credits"></div>
+        <footer>
+            <button id="save-sheet"><svg><use href="#download"/></svg>Proof SVG</button>
+            <button id="proof-back" aria-label="Previous proof"><svg><use href="#left-icon"/></svg></button>
+            <button id="proof-next" aria-label="Next proof"><svg><use href="#right-icon"/></svg></button>
+        </footer>
+    </dialog>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+        <div class="section-heading">
+            <h2 id="dialog-title"></h2>
+            <button id="close" aria-label="Close"><svg><use href="#close-icon"/></svg></button>
+        </div>
+        <div id="faces" hidden></div>
+        <div id="import-panel" hidden>
+            <p>Choose a font or a UFO glyph. Your files stay in this tab.</p>
+            <label class="destination">Apply to
+                <select id="destination">
+                    <option value="0">Source glyph</option>
+                    <option value="1">Target glyph</option>
+                    <option value="both">Both glyphs</option>
+                </select>
+            </label>
+            <label class="file-drop">
+                <svg><use href="#upload"/></svg>
+                <strong>Choose a file or drop it here</strong>
+                <small>TTF, OTF, WOFF or GLIF</small>
+                <input type="file" id="font-file" accept=".ttf,.otf,.woff,.glif">
+            </label>
+        </div>
+        <div id="export-panel" hidden>
+            <label id="paper-option" class="option">Include background <input id="include-paper" type="checkbox" role="switch" checked></label>
+            <button id="btn-export-svg"><b>SVG</b>Vector artwork<svg><use href="#download"/></svg></button>
+            <button id="btn-export-png"><b>PNG</b>Rendered image<svg><use href="#download"/></svg></button>
+            <button id="btn-export"><b>GLIF</b>UFO glyph outline<svg><use href="#download"/></svg></button>
+        </div>
+        <div id="about-panel" hidden>
+            <p>Open <b>Browse all</b> to search the collection. Drag the Morph slider or switch to Pair or Overprint to compare both cuts at the same type size. Click the book above the artwork for notes, designer credits and a proof.</p>
+            <p>TypeMorph blends the outlines of two glyphs in real time. Pick a specimen or type up to six characters in either box. Choose two typefaces and drag Morph to draw the letters in between.</p>
+            <p>Open <b>Type settings</b> to change kerning, ligatures, tracking or figures at either end. Show type guides to see the baseline, x-height and cap height. Guides stay out of exports.</p>
+            <p>Press play to cycle between them. Drag the canvas to pan, scroll to zoom and click the percentage to fit. Double-click an adjustment to reset it.</p>
+            <p>Open Echo to change the number, spacing and angle of the copies. Choose Solid to see the glyph on its own. For a distance field, select SDF and export a PNG.</p>
+            <dl>
+                <dt>Play or pause</dt><dd>Space</dd>
+                <dt>Expand or restore</dt><dd>H</dd>
+                <dt>Exit preview</dt><dd>Esc</dd>
+            </dl>
+            <a href="https://github.com/eric-rolph/gpu-shape-morphing" target="_blank" rel="noopener">GPU Font Engine on GitHub ↗</a>
+        </div>
+        <p role="alert" id="error"></p>
+    </dialog>
+    <div id="drop-zone" hidden>Drop a font or glyph</div>
+    </div>
+    <div id="status" role="status"></div>
+
+    <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="icons">
+        <symbol id="video-icon" viewBox="0 0 24 24"><rect x="2" y="5" width="13" height="14" rx="3"/><path d="m15 10 7-4v12l-7-4Z"/></symbol>
+        <symbol id="stop-icon" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" fill="currentColor"/></symbol>
+        <symbol id="out-icon" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+        <symbol id="drag-icon" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></symbol>
+        <symbol id="grid-icon" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+        <symbol id="bookmark-icon" viewBox="0 0 24 24"><path d="M5.5 3h13v18L12 17l-6.5 4z"/></symbol>
+        <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10.3" cy="10.3" r="7.3"/><path d="m16 16 5 5"/></symbol>
+        <symbol id="options-icon" viewBox="0 0 24 24"><path d="M2 7h4m4 0h12M2 17h12m4 0h4"/><circle cx="8" cy="7" r="2.4"/><circle cx="16" cy="17" r="2.4"/></symbol>
+        <symbol id="left-icon" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
+        <symbol id="right-icon" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
+        <symbol id="book-icon" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+        <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M3 15v5h18v-5"/></symbol>
+        <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v13m-6-6 6 6 6-6M3 16v5h18v-5"/></symbol>
+        <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6m0-10v.8" stroke-width="2.2"/></symbol>
+        <symbol id="echo" viewBox="0 0 24 24"><ellipse cx="8" cy="12" rx="5.5" ry="9" fill="currentColor"/><path d="M12 3q9 9 0 18M17 3q9 9 0 18"/></symbol>
+        <symbol id="solid" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/></symbol>
+        <symbol id="outline" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></symbol>
+        <symbol id="down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+        <symbol id="minus-icon" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
+        <symbol id="plus-icon" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+        <symbol id="expand-icon" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+        <symbol id="restore" viewBox="0 0 24 24"><path d="M9 3v6H3m18 0h-6V3m0 18v-6h6M3 15h6v6"/></symbol>
+        <symbol id="swap-icon" viewBox="0 0 24 24"><path d="M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4"/></symbol>
+        <symbol id="close-icon" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+        <symbol id="undo" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></symbol>
+        <symbol id="play-icon" viewBox="0 0 24 24"><path fill="currentColor" d="M6.5 4 20 12 6.5 20Z"/></symbol>
+        <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4" stroke-linecap="butt"/></symbol>
+        <symbol id="shuffle-icon" viewBox="0 0 24 24"><path d="M3 6h2q3 0 4.5 3M3 18h2c7 0 7-12 13-12h3m-3-3 3 3-3 3m-4 6q2 3 4 3h3m-3-3 3 3-3 3"/></symbol>
+    </svg>
 </body>
 </html>

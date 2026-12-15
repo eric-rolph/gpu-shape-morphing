@@ -24,6 +24,10 @@ uniform vec2 u_resolution;
 uniform float u_time;
 uniform int u_render_mode;
 uniform bool u_show_flaws;
+uniform vec3 u_ink;
+uniform vec3 u_paper;
+uniform float u_stroke;
+uniform float u_range;
 
 uniform vec2 u_offset;
 uniform float u_zoom;
@@ -31,246 +35,173 @@ uniform float u_zoom;
 in vec2 v_uv;
 out vec4 fragColor;
 
-// Exact mathematical distance to a quadratic Bezier curve
-// Adapted math by Inigo Quilez, evaluating the derivative of the distance squared
-// function to find the closest algebraic roots. This method eliminates the need
-// for coarse bounding geometries or texture atlases.
+// Solve the cubic for stationary squared distance to a quadratic Bezier.
+// Adapted from Inigo Quilez. Return squared distance so culling only needs
+// a dot product and each pixel takes just one final distance square root.
 float sdBezier(vec2 pos, vec2 A, vec2 B, vec2 C) {
     vec2 a = B - A;
-    vec2 b = A - 2.0*B + C;
-    vec2 c = a * 2.0;
+    vec2 b = (C - B) - a;
+    vec2 c = 2.0 * a;
     vec2 d = A - pos;
+    vec2 chord = C - A;
+    float bend2 = dot(b, b);
+    float span2 = dot(chord, chord);
 
-    float kk = 1.0 / dot(b,b);
-    float kx = kk * dot(a,b);
-    float ky = kk * (2.0*dot(a,a)+dot(d,b)) / 3.0;
-    float kz = kk * dot(d,a);
-
-    float res = 0.0;
-    float p = ky - kx*kx;
-    float p3 = p*p*p;
-    float q = kx*(2.0*kx*kx - 3.0*ky) + kz;
-    float h = q*q + 4.0*p3;
-
-    if(h >= 0.0) {
-        h = sqrt(h);
-        vec2 x = (vec2(h, -h) - q) / 2.0;
-        // Real cube root using sign to preserve negativity
-        vec2 uv = sign(x) * pow(abs(x), vec2(1.0/3.0));
-        float t = uv.x + uv.y - kx;
-        t = clamp(t, 0.0, 1.0);
-
-        vec2 qos = d + (c + b*t)*t;
-        res = dot(qos, qos);
-    } else {
-        float z = sqrt(-p);
-        float v = acos( q/(p*z*2.0) ) / 3.0;
-        float m = cos(v);
-        float n = sin(v)*1.732050808; // sqrt(3)
-        vec3 t = vec3(m + m, -n - m, n - m) * z - kx;
-        t = clamp(t, 0.0, 1.0);
-
-        vec2 qos = d + (c + b*t.x)*t.x;
-        res = dot(qos,qos);
-
-        qos = d + (c + b*t.y)*t.y;
-        res = min(res, dot(qos,qos));
-        // The third root is typically not the minimum for Bezier, but just to be safe:
-        qos = d + (c + b*t.z)*t.z;
-        res = min(res, dot(qos,qos));
+    // The cubic is ill-conditioned near a straight line. Project onto its
+    // chord and refine on the actual curve, keeping even shallow bowls smooth.
+    if (bend2 <= 0.04 * span2) {
+        float t = clamp(-dot(d, chord) / max(span2, 1e-24), 0.0, 1.0);
+        if (bend2 > 1e-12 * span2) {
+            for (int i = 0; i < 2; ++i) {
+                vec2 v = c + 2.0 * b * t;
+                vec2 q = d + (c + b*t)*t;
+                float df = dot(v, v) + 2.0 * dot(q, b);
+                t = clamp(t - dot(q, v) / max(df, 1e-24), 0.0, 1.0);
+            }
+        }
+        vec2 q = d + (c + b*t)*t;
+        return dot(q, q);
     }
-    return sqrt(res);
+
+    float kk = 1.0 / bend2;
+    float kx = kk * dot(a, b);
+    float ky = kk * (2.0*dot(a, a) + dot(d, b)) / 3.0;
+    float kz = kk * dot(d, a);
+    float p = ky - kx*kx;
+    float q = kx*(2.0*kx*kx - 3.0*ky) + kz;
+    float h = q*q + 4.0*p*p*p;
+
+    if (h >= 0.0) {
+        // Recover the smaller cube root from the product to avoid cancellation.
+        float u = -sign(q) * pow((abs(q) + sqrt(h)) * 0.5, 1.0/3.0);
+        float v = u == 0.0 ? 0.0 : -p/u;
+        float t = clamp(u + v - kx, 0.0, 1.0);
+        vec2 delta = d + (c + b*t)*t;
+        return dot(delta, delta);
+    }
+
+    float z = sqrt(-p);
+    float theta = acos(clamp(q/(2.0*p*z), -1.0, 1.0)) / 3.0;
+    float m = cos(theta);
+    float n = sin(theta) * 1.732050808;
+    // The middle stationary point is a local maximum.
+    vec2 t = clamp(vec2(2.0*m, -n - m) * z - kx, 0.0, 1.0);
+    vec2 d0 = d + (c + b*t.x)*t.x;
+    vec2 d1 = d + (c + b*t.y)*t.y;
+    return min(dot(d0, d0), dot(d1, d1));
 }
 
-// Ray-casting Winding Number evaluation
-// Shoots a horizontal ray strictly to the right (+x) from 'p'
+// Test an upward (+s) or downward (-s) root of a*t*t - 2*b*t + c.
+// Rationalize the numerator near cancellation, including the linear case.
+bool crossesRay(vec3 x, float a, float b, float c, float s) {
+    float t = b*s < 0.0 ? c/(b - s) : (b + s)/a;
+    return mix(mix(x.x, x.y, t), mix(x.y, x.z, t), t) > 0.0;
+}
+
 int calcWinding(vec2 p, vec2 P0, vec2 P1, vec2 P2) {
-    float A = P0.y - 2.0*P1.y + P2.y;
-    float B = 2.0*(P1.y - P0.y);
-    float C = P0.y - p.y;
+    // Include lower endpoints and exclude upper ones. Testing the endpoints
+    // directly keeps adjacent curves in agreement at exact scanline joins,
+    // even when a root would round to slightly outside [0,1].
+    vec3 y = vec3(P0.y, P1.y, P2.y) - p.y;
+    bool startAbove = y.x > 0.0;
+    bool endAbove = y.z > 0.0;
+    bool both = startAbove == endAbove;
+    float det = y.y*y.y - y.x*y.z;
+    if (both && det <= 0.0) return 0;
 
+    float s = sqrt(max(det, 0.0));
+    float a = y.x - 2.0*y.y + y.z;
+    float b = y.x - y.y;
+    vec3 x = vec3(P0.x, P1.x, P2.x) - p.x;
     int winding = 0;
-
-    // Near-linear case (when control point is flat)
-    if (abs(A) < 1e-6) {
-        if (abs(B) > 1e-6) {
-            float t = -C / B;
-            // Use [0, 1) to avoid triggering the same point twice on connecting curves
-            if (t >= 0.0 && t < 1.0) {
-                float x_int = (1.0-t)*(1.0-t)*P0.x + 2.0*t*(1.0-t)*P1.x + t*t*P2.x;
-                if (x_int > p.x) {
-                    float dy = P2.y - P0.y;
-                    if (dy > 0.0) winding += 1;
-                    else if (dy < 0.0) winding -= 1;
-                }
-            }
-        }
-        return winding;
-    }
-
-    // Solve the quadratic equation for ray intersection
-    float disc = B*B - 4.0*A*C;
-    if (disc >= 0.0) {
-        float sqrt_disc = sqrt(disc);
-        float t1 = (-B - sqrt_disc) / (2.0*A);
-        float t2 = (-B + sqrt_disc) / (2.0*A);
-
-        if (t1 >= 0.0 && t1 < 1.0) {
-            float x_int = (1.0-t1)*(1.0-t1)*P0.x + 2.0*t1*(1.0-t1)*P1.x + t1*t1*P2.x;
-            if (x_int > p.x) {
-                // Exact derivative at intersection
-                float dy = 2.0*(1.0-t1)*(P1.y - P0.y) + 2.0*t1*(P2.y - P1.y);
-                if (dy > 0.0) winding += 1;
-                else if (dy < 0.0) winding -= 1;
-            }
-        }
-        if (t2 >= 0.0 && t2 < 1.0) {
-            float x_int = (1.0-t2)*(1.0-t2)*P0.x + 2.0*t2*(1.0-t2)*P1.x + t2*t2*P2.x;
-            if (x_int > p.x) {
-                float dy = 2.0*(1.0-t2)*(P1.y - P0.y) + 2.0*t2*(P2.y - P1.y);
-                if (dy > 0.0) winding += 1;
-                else if (dy < 0.0) winding -= 1;
-            }
-        }
-    }
+    if (!startAbove || both) winding += int(crossesRay(x, a, b, y.x, s));
+    if (startAbove || both) winding -= int(crossesRay(x, a, b, y.x, -s));
     return winding;
 }
 
 void main() {
-    // Center at 0, map to approx [-1.2, 1.2] based on aspect ratio
     vec2 uv = (v_uv - 0.5) * 2.5;
     uv.x *= u_resolution.x / u_resolution.y;
-
-    // Apply User Agent Pan and Zoom
     uv = (uv - u_offset) / u_zoom;
+    float pixel = 2.5 / (u_resolution.y * u_zoom);
 
-    float min_dist = 1000.0;
+    // Only distances inside the selected effect's radius can change the
+    // fragment. Interior pixels still need winding, but rarely a cubic solve.
+    float radius = 2.0 * pixel;
+    if (u_render_mode == 1) radius += 0.02;
+    if (u_render_mode == 3) radius = 0.0625;
+    if (u_render_mode == 4) radius += 0.5 * u_stroke;
+    if (u_render_mode == 5) radius = u_range;
+    float nearest2 = radius * radius;
+    float flaw2 = 0.04 * 0.04;
     int winding = 0;
-    float flaw_intensity = 0.0;
 
-    // Loop through all geometric Bezier curves evaluating exact distance and winding
-    for(int i = 0; i < u_num_curves; ++i) {
+    for (int i = 0; i < u_num_curves; ++i) {
         vec4 c0 = texelFetch(u_curves, ivec2(i, 0), 0);
         vec4 c1 = texelFetch(u_curves, ivec2(i, 1), 0);
         vec2 p0 = c0.xy;
         vec2 p1 = c0.zw;
         vec2 p2 = c1.xy;
-        float kink = c1.z;
-
-        // The curve lies inside the convex hull of its control points, so this
-        // box bounds both the true distance and any possible ray intersections.
         vec2 bmin = min(p0, min(p1, p2));
         vec2 bmax = max(p0, max(p1, p2));
+        // A missing counter is represented by a ring collapsed to a point.
+        if (all(equal(bmin, bmax))) continue;
 
-        // 1. Distance for Anti-aliasing. The box distance is a lower bound on the
-        // true distance, so curves that provably cannot lower the running minimum
-        // (or feed the kink glow) skip the expensive cubic root solve entirely.
         vec2 gap = max(max(bmin - uv, uv - bmax), vec2(0.0));
-        float boxDist = length(gap);
-        float threshold = (u_show_flaws && kink > 0.5) ? max(min_dist, 0.05) : min_dist;
-        if (boxDist < threshold) {
-            float d;
-            vec2 b_vec = p0 - 2.0*p1 + p2;
-            if (dot(b_vec, b_vec) < 1e-6) {
-                // It's a linear segment, fallback to precise line segment distance
-                vec2 pa = uv - p0, ba = p2 - p0;
-                float h = clamp( dot(pa,ba)/max(dot(ba,ba), 1e-8), 0.0, 1.0 );
-                d = length( pa - ba*h );
+        bool kink = u_show_flaws && c1.z > 0.5;
+        if (dot(gap, gap) < (kink ? max(nearest2, flaw2) : nearest2)) {
+            float d2 = sdBezier(uv, p0, p1, p2);
+            nearest2 = min(nearest2, d2);
+            if (kink) flaw2 = min(flaw2, d2);
+        }
+
+        if (u_render_mode != 4 && uv.y >= bmin.y && uv.y < bmax.y && uv.x < bmax.x) {
+            // Entire hull to the right? Only the net change in side matters.
+            if (uv.x < bmin.x) {
+                winding += int(p2.y > uv.y) - int(p0.y > uv.y);
             } else {
-                // Evaluate cubic roots for true quadratic bezier distance
-                d = sdBezier(uv, p0, p1, p2);
-            }
-
-            min_dist = min(min_dist, d);
-            if (u_show_flaws && kink > 0.5) {
-                flaw_intensity += smoothstep(0.04, 0.0, d);
+                winding += calcWinding(uv, p0, p1, p2);
             }
         }
-
-        // 2. Winding Number — only curves whose hull straddles the +x ray can contribute
-        if (uv.y >= bmin.y && uv.y <= bmax.y && uv.x < bmax.x) {
-            winding += calcWinding(uv, p0, p1, p2);
-        }
     }
 
-    // Inside features Winding != 0, assign a negative distance
-    float signed_dist = (winding != 0) ? -min_dist : min_dist;
-
-    // --- AA ALGORITHM ---
-    // Instead of using derivatives or large supersampling,
-    // fwidth maps the world distance slope exactly into screen pixels.
-    float fw = fwidth(signed_dist) * 1.5;
-    if (fw == 0.0) fw = 0.005;
-
-    // Smoothstep creates our crisp perfectly anti-aliased edge.
-    float alpha = smoothstep(fw, -fw, signed_dist);
-
-    if (u_render_mode == 1) { // Ink Bleed (Physics simulation)
-        // High-frequency deterministic noise to simulate paper capillary action
-        float noise = fract(sin(dot(uv, vec2(12.9898, 78.233))) * 43758.5453);
-        float bleed = noise * 0.04;
-        alpha = smoothstep(fw + bleed, -fw - bleed, signed_dist - 0.015);
+    float dist = sqrt(nearest2);
+    float sd = winding != 0 ? -dist : dist;
+    if (u_render_mode == 5) {
+        // High and low bytes of the signed distance. Linear sampling of
+        // both channels preserves subpixel detail without float extensions.
+        float code = floor(clamp(0.5 + 0.5 * sd / u_range, 0.0, 1.0) * 65535.0 + 0.5);
+        fragColor = vec4(floor(code / 256.0), mod(code, 256.0), 0.0, 255.0) / 255.0;
+        return;
     }
-    // ClearType (mode 2) is handled below as a per-channel mix; the base alpha
-    // already equals its green-channel coverage.
-
-    // Aesthetics: Rich Colors and Lighting
-    // Background with soft radial vignette
-    float vFactor = length(uv) * 0.25;
-    vec3 bgColor = vec3(0.08, 0.08, 0.12) - vFactor;
-
-    // Technical Artist Feature: Smooth mathematical grid lines
-    vec2 grid_uv = uv * 5.0;
-    vec2 grid = abs(fract(grid_uv - 0.5) - 0.5) / max(fwidth(grid_uv), 0.001);
-    float gridLine = min(grid.x, grid.y);
-    float gridAlpha = 1.0 - min(gridLine, 1.0);
-    bgColor += vec3(0.2, 0.2, 0.5) * gridAlpha * 0.15;
-
-    // Geometric gradient on the shape itself
-    vec3 shapeColor = vec3(
-        0.5 + 0.5 * sin(uv.x * 2.0 + u_time * 0.5),
-        0.5 + 0.5 * cos(uv.y * 3.0 + u_time * 0.2),
-        0.9
-    );
-
-    // Mix color based on our exact analytical alpha mask
-    vec3 outColor = mix(bgColor, shapeColor, alpha);
-
-    // Apply subpixel bleeding if active
-    if (u_render_mode == 2) {
-        float dR = signed_dist - dFdx(signed_dist) * 0.33;
-        float dG = signed_dist;
-        float dB = signed_dist + dFdx(signed_dist) * 0.33;
-        outColor = mix(bgColor, shapeColor, vec3(
-            smoothstep(fw, -fw, dR),
-            smoothstep(fw, -fw, dG),
-            smoothstep(fw, -fw, dB)
-        ));
-    }
-
-    // Modern glow: bleed light based on distance outside
-    float glow = smoothstep(0.12, 0.0, max(signed_dist, 0.0));
-
-    // Technical Asset Pipeline: Output raw distance field natively
     if (u_render_mode == 3) {
-        // Map raw distance to linear pixel space [0, 1] for external Game Engines
-        // Base edge is precisely 0.5. Inside is > 0.5, Outside is < 0.5
-        float sdfVal = clamp(-signed_dist * 8.0 + 0.5, 0.0, 1.0);
-        outColor = vec3(sdfVal);
-        glow = 0.0; // Override glows
-    } else {
-        outColor += shapeColor * glow * 0.35;
+        // Raw signed distance field, with 0.5 on the contour.
+        fragColor = vec4(vec3(clamp(0.5 - sd * 8.0, 0.0, 1.0)), 1.0);
+        return;
     }
 
-    // Subtle edge highlight
-    float edge = smoothstep(0.02, 0.0, abs(signed_dist));
-    outColor += vec3(1.0, 1.0, 1.0) * edge * 0.2 * alpha;
-
-    // Overlay red debug kinks if inspected
-    if (flaw_intensity > 0.0) {
-        outColor = mix(outColor, vec3(1.0, 0.0, 0.2), min(flaw_intensity, 1.0));
+    if (u_render_mode == 1) {
+        // Ink bleed: a small, stable paper texture anchored in glyph space.
+        float noise = fract(52.982 * fract(dot(floor(uv * 1200.0), vec2(0.06711, 0.00584))));
+        sd -= 0.012 * noise;
     }
+    if (u_render_mode == 4) sd = dist - 0.5 * u_stroke;
 
-    fragColor = vec4(outColor, 1.0);
+    // The scale is isotropic. Using it directly keeps the edge filter stable
+    // at corners and at thin joins where a derivative can vanish.
+    float aa = 0.7 * pixel;
+    float alpha = 1.0 - smoothstep(-aa, aa, sd);
+    fragColor = vec4(u_ink * alpha, alpha);
+    if (u_render_mode == 2) {
+        float stepX = clamp(dFdx(sd), -pixel, pixel) / 3.0;
+        vec3 coverage = 1.0 - smoothstep(-aa, aa, sd + vec3(-stepX, 0.0, stepX));
+        alpha = max(coverage.r, max(coverage.g, coverage.b));
+        // Premultiply against the specified paper only for the subpixel fringe.
+        fragColor = vec4(u_ink * coverage + u_paper * (alpha - coverage), alpha);
+    }
+    if (u_show_flaws) {
+        float mark = 1.0 - smoothstep(0.0, 0.04, sqrt(flaw2));
+        fragColor = mix(fragColor, vec4(1.0, 0.0, 0.2, 1.0), mark);
+    }
 }
 `;

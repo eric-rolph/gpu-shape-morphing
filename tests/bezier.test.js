@@ -30,6 +30,15 @@ function assertClose(actual, expected, eps = 1e-6, message = '') {
     );
 }
 
+function polygon(coords) {
+    const points = coords.map(([x, y]) => ({ x, y }));
+    return points.map((p0, index) => {
+        const p2 = points[(index + 1) % points.length];
+        const p1 = { x: (p0.x + p2.x) / 2, y: (p0.y + p2.y) / 2 };
+        return { p0, p1, p2 };
+    });
+}
+
 describe('Quadratic Bezier primitives', () => {
     const curve = {
         p0: { x: 0, y: 0 },
@@ -92,6 +101,19 @@ describe('Quadratic Bezier primitives', () => {
         const flat = { p0: { x: 0, y: 0 }, p1: { x: 3, y: 0 }, p2: { x: 6, y: 0 } };
         assertClose(curvePolyLength(flat), 6);
         assertClose(curvePolyLength(curve), 2 * Math.hypot(1, 2));
+    });
+
+    it('splits an asymmetric quadratic at an arbitrary parameter without changing its shape', () => {
+        const t = 0.18;
+        const [a, b] = splitQuad(curve, t);
+        for (const u of [0, 0.25, 0.8, 1]) {
+            const s = sampleQuad(a, u), e = sampleQuad(b, u);
+            const start = sampleQuad(curve, t * u), end = sampleQuad(curve, t + (1 - t) * u);
+            assertClose(s.x, start.x);
+            assertClose(s.y, start.y);
+            assertClose(e.x, end.x);
+            assertClose(e.y, end.y);
+        }
     });
 });
 
@@ -208,6 +230,48 @@ describe('Contour topology and correspondence compiler', () => {
             assertClose(c.p0.x, holeCenter.x, 1e-6);
             assertClose(c.p0.y, holeCenter.y, 1e-6);
         }
+    });
+
+    it('keeps letters and their counters in place when area rankings change between styles', () => {
+        const box = (x, r) => polygon([[x - r, -r], [x - r, r], [x + r, r], [x + r, -r]]);
+        const first = [box(-0.5, 0.4), reverseContour(box(-0.5, 0.3)), box(0.5, 0.2)];
+        const second = [box(0.5, 0.4), box(-0.5, 0.2), reverseContour(box(-0.5, 0.1))];
+        const { src, dst } = pairContourSets(first, second);
+        assert.equal(src.length, 3);
+        for (let i = 0; i < src.length; i++) {
+            assertClose(contourCentroid(src[i]).x, contourCentroid(dst[i]).x);
+            assert.ok(contourSignedArea(src[i]) * contourSignedArea(dst[i]) > 0);
+        }
+    });
+
+    it('never pairs a counter with a detached dot in the other master', () => {
+        const [body, hole] = splitContours(makeBuiltinTargetGeometry());
+        const dot = polygon([[0, 1], [0, 1.2], [0.2, 1.2], [0.2, 1]]);
+        const { src, dst } = pairContourSets([body, hole], [body, dot]);
+        assert.equal(src.length, 3);
+        assert.ok(dst[1].every(c => curvePolyLength(c) === 0));
+        assert.ok(src[2].every(c => curvePolyLength(c) === 0));
+        assert.equal(splitContours(flattenContours(src)).length, 2);
+        assert.equal(splitContours(flattenContours(dst)).length, 2);
+    });
+
+    it('keeps identical stems stationary when one font adds unevenly spaced anchors', () => {
+        const stem = polygon([[0, 0], [0, 2], [2, 2], [2, 0]]);
+        const extra = polygon([[0, 0], [0, 2], [0.25, 2], [1.5, 2], [2, 2], [2, 0]]);
+        const { src, dst } = pairContourSets([stem], [extra]);
+        assert.deepEqual(src, dst);
+    });
+
+    it('uses fewer splits to stay within the curve budget when necessary', () => {
+        const a = polygon([[0, 0], [0, 1], [0, 2], [0, 3], [1, 3], [1, 0]]);
+        const b = polygon([[0, 0], [0, 3], [1, 3], [1, 2], [1, 1], [1, 0]]);
+        const source = flattenContours([a]), target = flattenContours([b]);
+        const full = compileMorphPair(source, target);
+        assert.ok(full.totalCurves > a.length);
+        const limited = compileMorphPair(source, target, a.length);
+        assert.equal(limited.ok, true);
+        assert.equal(limited.totalCurves, a.length);
+        assert.deepEqual(limited.points, source.points);
     });
 
     it('compileMorphPair enforces maxCurves limit and supports single-master compilation', () => {

@@ -1,6 +1,23 @@
 // Pure font/outline import & export utilities (OpenType paths, UFO .glif, SVG).
 // Completely DOM-free so outline conversion and serialization can be unit-tested in Node.
 
+import { layoutGlyphs } from './typesetting.js';
+
+const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+// Split at t=0.5 (de Casteljau) and fit each half with the 3/4 rule.
+// Both CFF paths and UFO cubic segments use this same approximation.
+function fitCubic(a, b, c, d) {
+    const ab = midpoint(a, b), bc = midpoint(b, c), cd = midpoint(c, d);
+    const abc = midpoint(ab, bc), bcd = midpoint(bc, cd);
+    const mid = midpoint(abc, bcd);
+    const control = (p, q, r, s) => ({
+        x: (3 * (q.x + r.x) - p.x - s.x) / 4,
+        y: (3 * (q.y + r.y) - p.y - s.y) / 4
+    });
+    return [control(a, ab, abc, mid), mid, control(mid, bcd, cd, d)];
+}
+
 // Convert an OpenType.js path command list into flat normalized quadratic geometry.
 export function extractPathCommandsGeometry(commands) {
     if (!Array.isArray(commands) || commands.length === 0) return null;
@@ -57,22 +74,11 @@ export function extractPathCommandsGeometry(commands) {
             addCurve(currentX, currentY, cmd.x1, cmd.y1, cmd.x, cmd.y);
             currentX = cmd.x; currentY = cmd.y;
         } else if (cmd.type === 'C') {
-            // Cubic -> two quadratics: split at t=0.5 (de Casteljau), then fit
-            // each half with the standard 3/4-rule control point. Far closer to
-            // CFF outlines than a single midpoint quad.
-            const x01 = (currentX + cmd.x1) / 2, y01 = (currentY + cmd.y1) / 2;
-            const x12 = (cmd.x1 + cmd.x2) / 2, y12 = (cmd.y1 + cmd.y2) / 2;
-            const x23 = (cmd.x2 + cmd.x) / 2, y23 = (cmd.y2 + cmd.y) / 2;
-            const x012 = (x01 + x12) / 2, y012 = (y01 + y12) / 2;
-            const x123 = (x12 + x23) / 2, y123 = (y12 + y23) / 2;
-            const mx = (x012 + x123) / 2, my = (y012 + y123) / 2;
-            // Quad control for cubic (P0,C1,C2,P3) ~ (3(C1+C2) - P0 - P3) / 4
-            const q1x = (3 * (x01 + x012) - currentX - mx) / 4;
-            const q1y = (3 * (y01 + y012) - currentY - my) / 4;
-            const q2x = (3 * (x123 + x23) - mx - cmd.x) / 4;
-            const q2y = (3 * (y123 + y23) - my - cmd.y) / 4;
-            addCurve(currentX, currentY, q1x, q1y, mx, my);
-            addCurve(mx, my, q2x, q2y, cmd.x, cmd.y);
+            const [q1, mid, q2] = fitCubic(
+                { x: currentX, y: currentY }, { x: cmd.x1, y: cmd.y1 }, { x: cmd.x2, y: cmd.y2 }, cmd
+            );
+            addCurve(currentX, currentY, q1.x, q1.y, mid.x, mid.y);
+            addCurve(mid.x, mid.y, q2.x, q2.y, cmd.x, cmd.y);
             currentX = cmd.x; currentY = cmd.y;
         } else if (cmd.type === 'Z') {
             // Close the contour explicitly so chains form closed rings
@@ -85,62 +91,81 @@ export function extractPathCommandsGeometry(commands) {
     });
 
     if (newCurves.length === 0) return null;
-    return { points: newPoints, curves: newCurves };
+    return {
+        points: newPoints,
+        curves: newCurves,
+        // Original control bounds, in 1000-em units for font runs.
+        bounds: {
+            width: bounds.maxX - bounds.minX, height: bounds.maxY - bounds.minY,
+            top: -bounds.minY, bottom: -bounds.maxY
+        }
+    };
 }
 
-// Extract normalized geometry for `text` from an opentype.js Font instance.
-export function extractFontGeometry(font, text) {
+// Apply spacing before normalization so it affects outlines, morphs and exports.
+export function extractFontGeometry(font, text, settings = {}) {
     if (!font || !text) return null;
-    const path = font.getPath(text, 0, 0, 1000);
-    return extractPathCommandsGeometry(path.commands);
+    if (!font.stringToGlyphs || !font.glyphs || !font.tables) {
+        return extractPathCommandsGeometry(font.getPath(text, 0, 0, 1000).commands);
+    }
+    const run = layoutGlyphs(font, text, settings);
+    const geometry = extractPathCommandsGeometry(run.flatMap(({ glyph, x }) => glyph.getPath(x, 0, 1000).commands));
+    if (!geometry) return null;
+    const last = run.at(-1);
+    const scale = 1000 / font.unitsPerEm;
+    const height = (key, ref) => {
+        const value = font.tables.os2?.[key];
+        if (value > 0) return value * scale;
+        // Some older fonts omit these fields. Use the flat reference
+        // glyphs when present and leave unavailable guides out.
+        const index = font.charToGlyphIndex(ref);
+        return index ? font.glyphs.get(index).getBoundingBox().y2 * scale : null;
+    };
+    geometry.metrics = {
+        advance: last.x + (last.glyph.advanceWidth || 0) * scale,
+        glyphs: run.length,
+        cap: height('sCapHeight', 'H'),
+        xHeight: height('sxHeight', 'x')
+    };
+    return geometry;
 }
 
-// Decode one UFO .glif contour (points with on/off-curve flags) into a closed
-// chain of quadratics. Runs of consecutive off-curve points get TrueType-style
-// implied on-curve midpoints. This honors the actual outline semantics, so
-// glyphs exported from this app (or any UFO editor) round-trip correctly.
+// The on-curve endpoint identifies the segment type in a UFO contour.
 export function glifContourToQuads(pts) {
     if (pts.length < 2) return [];
 
-    // Insert implied on-curve midpoints between consecutive off-curves
-    const expanded = [];
-    for (let i = 0; i < pts.length; i++) {
-        const cur = pts[i], next = pts[(i + 1) % pts.length];
-        expanded.push(cur);
-        if (!cur.on && !next.on) {
-            expanded.push({ x: (cur.x + next.x) / 2, y: (cur.y + next.y) / 2, on: true });
-        }
-    }
-
-    // Rotate so the ring starts on an on-curve point
-    const firstOn = expanded.findIndex(p => p.on);
-    if (firstOn === -1) return [];
-    const ring = expanded.slice(firstOn).concat(expanded.slice(0, firstOn));
-
-    // Walk: on-curve -> on-curve is a straight segment (degenerate quad);
-    // on-curve -> off-curve -> on-curve is one quadratic.
+    // Start at an anchor, creating one for a purely off-curve quadratic ring.
+    const first = pts.findIndex(p => p.on);
+    const ring = first < 0
+        ? [{ ...midpoint(pts[0], pts[1]), on: true }, ...pts.slice(1), pts[0]]
+        : pts.slice(first).concat(pts.slice(0, first));
+    ring.push(ring[0]);
     const quads = [];
-    let i = 0;
-    while (i < ring.length) {
-        const p0 = ring[i];
-        const p1 = ring[(i + 1) % ring.length];
-        if (p1.on) {
-            quads.push({
-                p0: { x: p0.x, y: p0.y },
-                p1: { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 },
-                p2: { x: p1.x, y: p1.y }
-            });
-            i += 1;
+    const xy = p => ({ x: p.x, y: p.y });
+    for (let i = 0; i < ring.length - 1;) {
+        let j = i + 1;
+        while (!ring[j].on) j++;
+        let p0 = xy(ring[i]);
+        const end = xy(ring[j]);
+        if (j === i + 1) {
+            quads.push({ p0, p1: midpoint(p0, end), p2: end });
+        } else if (ring[j].type === 'curve' && j === i + 3) {
+            const [q1, mid, q2] = fitCubic(p0, ring[i + 1], ring[i + 2], end);
+            quads.push({ p0, p1: q1, p2: mid }, { p0: mid, p1: q2, p2: end });
         } else {
-            const p2 = ring[(i + 2) % ring.length];
-            quads.push({ p0: { x: p0.x, y: p0.y }, p1: { x: p1.x, y: p1.y }, p2: { x: p2.x, y: p2.y } });
-            i += 2;
+            // Consecutive quadratic controls share an implied on-curve midpoint.
+            for (let k = i + 1; k < j; k++) {
+                const p2 = k + 1 === j ? end : midpoint(ring[k], ring[k + 1]);
+                quads.push({ p0, p1: xy(ring[k]), p2 });
+                p0 = p2;
+            }
         }
+        i = j;
     }
     return quads;
 }
 
-// Normalize raw UFO contour point lists `Array<Array<{x, y, on}>>` against the
+// Normalize raw UFO contour point lists `Array<Array<{x, y, on, type?}>>` against the
 // bounds of the WHOLE glyph (never per contour, which would blow counters up to
 // the outer outline's size) and convert to flat indexed quadratic geometry.
 export function normalizeGlifContours(rawContours) {
@@ -173,7 +198,8 @@ export function normalizeGlifContours(rawContours) {
         const pts = contour.map(pt => ({
             x: pt.x * scale + offsetX,
             y: pt.y * scale + offsetY,
-            on: Boolean(pt.on)
+            on: Boolean(pt.on),
+            type: pt.type
         }));
 
         glifContourToQuads(pts).forEach(q => {
@@ -238,31 +264,40 @@ export function buildGlifXML(points, curves, glyphName = 'morphed_export') {
     return xml;
 }
 
-// Build an SVG from indexed quadratic geometry. fill-rule="nonzero" matches the
-// shader's winding test (winding != 0).
-export function buildSVG(points, curves) {
-    let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 4 4" width="1024" height="1024">\n`;
-    // Invert Y axis to match graphic design space (WebGL Y points up, SVG Y points down)
-    svg += `  <g transform="scale(1, -1)">\n`;
-    svg += `    <path fill="#6366f1" fill-rule="nonzero" d="`;
-
-    for (let i = 0; i < curves.length; i++) {
-        const p0 = points[curves[i][0]];
-        const p1 = points[curves[i][1]];
-        const p2 = points[curves[i][2]];
-
-        // Continuous path logic (start subpath if P0 doesn't match last P2)
-        if (i === 0) {
-            svg += `M ${p0.x} ${p0.y} `;
-        } else {
-            const lastP2 = points[curves[i - 1][2]];
-            if (Math.abs(lastP2.x - p0.x) > 0.001 || Math.abs(lastP2.y - p0.y) > 0.001) {
-                svg += `Z M ${p0.x} ${p0.y} `;
-            }
-        }
-        svg += `Q ${p1.x} ${p1.y} ${p2.x} ${p2.y} `;
+// One path definition feeds the print, the echo layers, and the Canvas fallback.
+// The atlas-free GPU renderer continues to consume the actual quadratic points.
+export function glyphPath(points, curves) {
+    const coord = index => {
+        const point = points[index];
+        return `${+point.x.toFixed(7)} ${+point.y.toFixed(7)}`;
+    };
+    let path = '';
+    let end = null;
+    for (const [a, b, c] of curves) {
+        const start = coord(a);
+        if (end !== start) path += (end ? ' Z M ' : 'M ') + start;
+        end = coord(c);
+        path += ` Q ${coord(b)} ${end}`;
     }
-    if (curves.length > 0) svg += `Z`;
-    svg += `" />\n  </g>\n</svg>`;
-    return svg;
+    return path && path + ' Z';
+}
+
+export function buildSVG(points, curves, view = {}) {
+    const {
+        width = 1024, height = 1024, x = width / 2, y = height / 2, scale = 256,
+        ink = '#111111', paper, background = true, echoes = [], stroke = .005, outline = false
+    } = view;
+    const color = hex => /^#[0-9a-f]{6}$/i.test(hex) ? hex : '#111111';
+    const layers = echoes.map(({ dx, dy }) => `<use href="#glyph" x="${dx}" y="${dy}" fill="${color(paper)}" stroke="${color(ink)}"/>`);
+    const paint = outline ? `fill="none" stroke="${color(ink)}"` : `fill="${color(ink)}"`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
+    <defs><path id="glyph" fill-rule="nonzero" d="${glyphPath(points, curves)}"/></defs>
+    ${paper && background ? `<rect width="100%" height="100%" fill="${color(paper)}"/>` : ''}
+    <g transform="translate(${x} ${y}) scale(${scale})" stroke-width="${stroke}" stroke-linejoin="round">
+        <g transform="scale(1, -1)">
+            ${layers.join('\n            ')}
+            <use href="#glyph" ${paint}/>
+        </g>
+    </g>
+</svg>`;
 }
