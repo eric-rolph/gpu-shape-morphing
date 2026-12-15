@@ -3,6 +3,9 @@ import { scenes, outlineFor, rgb } from './scenes.js';
 import { typefaces, loadFont, readFile, specimens } from './specimens.js';
 import { platesFor } from './plates.js';
 import { drawProof } from './proof.js';
+import { createInstrument } from './score.js';
+import { cardSVG } from './kinegram.js';
+import { plotSVG } from './lathe.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('art');
@@ -10,6 +13,8 @@ const stage = $('screen');
 const poster = $('poster');
 const controls = $('controls');
 const word = $('word');
+const other = $('other');
+const sound = $('sound');
 const cut = $('cut');
 const message = $('gpu-message');
 const rail = $('experiments');
@@ -24,7 +29,23 @@ const query = new URLSearchParams(location.search);
 let scene, state, shape, engine, gl, ready = false;
 let playing = !reduce.matches, request = 0, last = 0, pointerId = null, sequence = 0;
 let pointer = [0, 0], hover = false;
-let imported = 0;
+let imported = 0, instrument, photoTicket = 0;
+
+function setSound(enabled) {
+    instrument?.dispose();
+    instrument = null;
+    if (enabled) {
+        try { instrument = createInstrument(); }
+        catch { warn('Audio is unavailable in this browser.'); }
+    }
+    sound.setAttribute('aria-pressed', !!instrument);
+    sound.title = instrument ? 'Mute sound' : 'Enable sound';
+    sound.querySelector('use').setAttribute('href', instrument ? '#audible' : '#speaker');
+    sound.querySelector('span').textContent = instrument ? 'Sound on' : 'Sound off';
+    sound.setAttribute('aria-label', sound.querySelector('span').textContent);
+    invalidate();
+}
+sound.onclick = () => setSound(!instrument);
 
 function download(blob, name) {
     if (!blob) return;
@@ -65,6 +86,8 @@ function colors() {
 
 function fail(error) {
     ready = false;
+    if (instrument) setSound(false);
+    sound.hidden = true;
     canvas.hidden = true;
     poster.hidden = false;
     message.hidden = false;
@@ -89,7 +112,7 @@ function invalidate() {
 // Reserve room for the controls, including on a short landscape canvas.
 // The output remains a single, full-bleed render with no UI composited in.
 function margin(height) {
-    return Math.min(height * .175, Math.max(0, 80 - height * .066));
+    return Math.min(height * .19, Math.max(0, 90 - height * .055));
 }
 
 function draw(now) {
@@ -102,16 +125,19 @@ function draw(now) {
         state.time += Math.min(dt, .1) * speed;
         if (scene.id === 'clock') state.clock = speed === 1 ? localTime() : state.clock + dt * speed;
     }
-    const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(3600000 / Math.max(1, canvas.clientWidth * canvas.clientHeight)));
+    const budget = scene.id === 'janus' ? 1750000 : 3600000;
+    const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(budget / Math.max(1, canvas.clientWidth * canvas.clientHeight)));
     const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
     const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     try {
-        engine.render({
+        const frame = {
             width, height, margin: margin(canvas.clientHeight) * ratio, time: state.time, clock: state.clock, pointer, hover, down: pointerId !== null,
-            drag: state.drag, params: state.params, ink: rgb(state.ink), paper: rgb(state.paper)
-        });
+            drag: state.drag, params: state.params, ink: rgb(state.ink), paper: rgb(state.paper), image: state.image
+        };
+        engine.render(frame);
+        if (instrument && !document.querySelector('#gallery dialog[open]')) instrument.render(shape, frame, playing);
         poster.hidden = true;
     } catch (error) {
         console.error(error);
@@ -139,6 +165,7 @@ canvas.addEventListener('webglcontextrestored', () => {
 });
 document.addEventListener('visibilitychange', () => {
     last = 0;
+    instrument?.silence();
     if (!document.hidden) {
         if (playing && scene.id === 'clock' && $('tempo').value === '1') state.clock = localTime();
         invalidate();
@@ -146,17 +173,18 @@ document.addEventListener('visibilitychange', () => {
 });
 new ResizeObserver(invalidate).observe(canvas);
 
-async function typeset(id, text) {
+async function typeset(id, text, second) {
     const ticket = ++sequence;
-    if (!text.trim()) {
-        $('bad-word').textContent = 'Enter text to preview.';
+    instrument?.silence();
+    if (!text.trim() || (scene.dual && !second?.trim())) {
+        $('bad-word').textContent = scene.dual ? 'Fill both text fields to preview.' : 'Enter text to preview.';
         return;
     }
     let face, next;
     try {
         face = await fetchFace(id);
         if (ticket !== sequence) return;
-        next = outlineFor(scene, face, text);
+        next = outlineFor(scene, face, text, second);
     } catch (error) {
         if (ticket !== sequence) return;
         if (!ready) fail(error.message);
@@ -176,15 +204,17 @@ async function typeset(id, text) {
     }
     state.font = id;
     state.text = text;
+    state.other = second;
     credit(face);
     shape = next;
     cut.value = id;
     $('bad-word').textContent = '';
-    canvas.setAttribute('aria-label', scene.title + ' · ' + (scene.id === 'clock' ? 'Time' : text) + ' in ' + face.name);
+    canvas.setAttribute('aria-label', scene.title + ' · ' + sample(scene, state) + ' in ' + face.name);
     message.hidden = true;
     $('transport').hidden = $('output').hidden = $('hint').parentElement.hidden = false;
     $('customize').disabled = $('open-atlas').disabled = false;
     canvas.hidden = false;
+    sound.hidden = scene.id !== 'score';
     ready = true;
     invalidate();
 }
@@ -196,6 +226,11 @@ function localTime() {
 
 function credit(face) {
     $('plate-face').textContent = face.name + ' ' + face.style;
+}
+
+function sample(item, preset) {
+    if (item.id === 'clock') return 'Time';
+    return item.dual ? preset.text + ' / ' + preset.other : preset.text;
 }
 
 // Skip identical sources on a plate switch. A transient network failure
@@ -221,8 +256,7 @@ function showPlates(item, variations) {
             plates.append(button);
         }
         const face = faceById.get(preset.font);
-        const sample = item.id === 'clock' ? '' : preset.text + ' · ';
-        button.title = sample + face.name + ' ' + face.style;
+        button.title = sample(item, preset) + ' · ' + face.name + ' ' + face.style;
         button.setAttribute('aria-label', `Variation ${i + 1} of ${variations.length}, ${button.title}`);
         button.setAttribute('aria-pressed', preset === plate);
         preview(button.firstChild, preset.poster);
@@ -231,6 +265,11 @@ function showPlates(item, variations) {
 }
 
 function openScene(item, plateId = selected.get(item.id)) {
+    photoTicket++;
+    if (instrument) {
+        if (item.id === 'score') instrument.silence();
+        else setSound(false);
+    }
     if (pointerId !== null && canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
     pointerId = null;
     pointer = [0, 0];
@@ -242,7 +281,7 @@ function openScene(item, plateId = selected.get(item.id)) {
     selected.set(item.id, plate.id);
     if (!choices.has(plate.id)) {
         choices.set(plate.id, {
-            text: plate.text, font: plate.font, paper: plate.paper, ink: plate.ink,
+            text: plate.text, other: plate.other, font: plate.font, paper: plate.paper, ink: plate.ink,
             time: 0, drag: [0, 0], params: [...plate.params]
         });
     }
@@ -255,13 +294,21 @@ function openScene(item, plateId = selected.get(item.id)) {
     last = 0;
     stage.dataset.scene = item.id;
     preview(poster, plate.poster);
-    poster.alt = item.title + ' in ' + faceById.get(plate.font).name;
+    poster.alt = item.title + ' · ' + sample(item, plate) + ' in ' + faceById.get(plate.font).name;
     message.hidden = true;
     poster.hidden = false;
     canvas.hidden = true;
     $('scene-title').textContent = scene.title;
     $('hint').textContent = scene.hint;
     $('word-label').hidden = scene.id === 'clock';
+    $('other-label').hidden = !scene.dual;
+    $('print-tools').hidden = scene.id !== 'kinegram';
+    $('pen-tools').hidden = scene.id !== 'lathe';
+    $('photo-tools').hidden = scene.id !== 'mosaic';
+    sound.hidden = true;
+    other.value = state.other ?? '';
+    word.maxLength = scene.maxLength ?? 12;
+    if (scene.id === 'mosaic') showPhoto();
     word.value = scene.id === 'clock' ? '' : state.text;
     cut.value = state.font;
     $('color1').value = state.ink;
@@ -290,14 +337,38 @@ function openScene(item, plateId = selected.get(item.id)) {
     for (const button of rail.children) button.setAttribute('aria-pressed', button.dataset.id === item.id);
     const current = rail.children[scenes.indexOf(item)];
     preview(current.firstChild, plate.poster);
-    rail.scrollLeft = current.offsetLeft - rail.offsetLeft - (rail.clientWidth - current.offsetWidth) / 2;
+    revealScene();
     const url = new URL(location.href);
     url.searchParams.set('demo', scene.id);
     if (plate === variations[0]) url.searchParams.delete('plate');
     else url.searchParams.set('plate', plate.id);
     history.replaceState(null, '', url);
-    typeset(state.font, state.text);
+    typeset(state.font, state.text, state.other);
 }
+
+// Keep the current spread still as the user tries adjacent experiments.
+function updateArrows() {
+    $('backward').disabled = rail.scrollLeft < 2;
+    $('forward').disabled = rail.scrollWidth - rail.clientWidth - rail.scrollLeft < 2;
+}
+function revealScene() {
+    const current = rail.children[scenes.indexOf(scene)];
+    if (!current || !rail.clientWidth) return;
+    const left = current.offsetLeft - rail.offsetLeft - 6;
+    const right = left + current.offsetWidth + 12;
+    if (left < rail.scrollLeft - 1) rail.scrollLeft = left;
+    if (right > rail.scrollLeft + rail.clientWidth + 1) rail.scrollLeft = right - rail.clientWidth;
+    updateArrows();
+}
+function pageRail(direction) {
+    const step = rail.children[1].offsetLeft - rail.children[0].offsetLeft;
+    const count = Number(getComputedStyle(rail).getPropertyValue('--visible'));
+    rail.scrollBy({ left: direction * step * count, behavior: reduce.matches ? 'instant' : 'smooth' });
+}
+$('forward').onclick = () => pageRail(1);
+$('backward').onclick = () => pageRail(-1);
+rail.onscroll = updateArrows;
+new ResizeObserver(revealScene).observe(rail);
 
 for (const item of scenes) {
     const button = document.createElement('button');
@@ -331,7 +402,7 @@ function printWall() {
         const image = document.createElement('img');
         const label = document.createElement('span');
         const sub = document.createElement('small');
-        image.alt = item.id === 'clock' ? '' : preset.text;
+        image.alt = sample(item, preset);
         image.style.background = preset.paper;
         preview(image, preset.poster);
         label.textContent = face.name;
@@ -364,6 +435,7 @@ $('sort-prints').onchange = printWall;
 
 function toggleMotion(play) {
     playing = play;
+    if (!play) instrument?.silence();
     last = 0;
     const name = play ? 'Pause' : 'Play';
     $('motion').setAttribute('aria-label', name);
@@ -400,6 +472,7 @@ canvas.onpointermove = e => {
     if (pointerId !== null) {
         pointer.forEach((v, i) => { state.drag[i] += v - previous[i]; });
         if (scene.id === 'orbit') state.drag[1] = Math.max(-.43, Math.min(.65, state.drag[1]));
+        if (scene.id === 'score') state.drag[1] = Math.max(-.75, Math.min(.75, state.drag[1]));
         previous = pointer;
     }
     invalidate();
@@ -430,8 +503,8 @@ $('capture').onclick = () => {
     const name = 'gpu-font-' + scene.id + '-' + plate.id + '.png';
     canvas.toBlob(blob => download(blob, name));
 };
-// Record the drawing surface only. Controls, browser chrome and audio
-// stay out of the stream. Clicking again saves early.
+// Capture only the artwork, plus the harp mix if already enabled.
+// Clone its track so ending the video won't mute the instrument.
 const record = $('record');
 if (canvas.captureStream && window.MediaRecorder) {
     const mimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/mp4'].find(
@@ -463,7 +536,10 @@ if (canvas.captureStream && window.MediaRecorder) {
         };
         try {
             stream = canvas.captureStream(30);
-            recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 12000000 });
+            const audio = instrument?.stream?.getAudioTracks()[0];
+            if (audio) stream.addTrack(audio.clone());
+            const format = audio ? mimeType.split(';')[0] : mimeType;
+            recorder = new MediaRecorder(stream, { mimeType: format, videoBitsPerSecond: 12000000 });
             recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
             recorder.onstop = () => {
                 finish();
@@ -513,9 +589,9 @@ $('restore-scene').onclick = () => {
     openScene(scene);
 };
 function updateText() {
-    typeset(cut.value, scene.id === 'clock' ? scene.text : word.value);
+    typeset(cut.value, scene.id === 'clock' ? scene.text : word.value, scene.dual ? other.value : undefined);
 }
-word.oninput = updateText;
+word.oninput = other.oninput = updateText;
 cut.onchange = updateText;
 $('local-font').onclick = () => $('local-file').click();
 $('local-file').onchange = async e => {
@@ -535,6 +611,58 @@ $('local-file').onchange = async e => {
         }
     } catch (error) { $('bad-word').textContent = error.message; }
 };
+const photoHint = $('photo-name').textContent;
+function showPhoto() {
+    $('clear-photo').hidden = !state.image;
+    $('photo-name').textContent = state.imageName || photoHint;
+    invalidate();
+}
+function setTilt(value) {
+    const tilt = $('params').querySelectorAll('input')[2];
+    tilt.value = value;
+    tilt.oninput();
+}
+$('choose-photo').onclick = () => $('photo-file').click();
+$('clear-photo').onclick = () => {
+    photoTicket++;
+    state.image = state.imageName = null;
+    setTilt(state.oldTilt ?? plate.params[2]);
+    showPhoto();
+};
+$('photo-file').onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    e.target.value = '';
+    const ticket = ++photoTicket;
+    let bitmap;
+    try {
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error();
+        bitmap = await createImageBitmap(file);
+        if (ticket !== photoTicket) return;
+        // Keep a bounded, local source for context restoration and plate changes.
+        const image = document.createElement('canvas');
+        const scale = Math.min(1, 1536 / Math.max(bitmap.width, bitmap.height));
+        image.width = Math.max(1, Math.round(bitmap.width * scale));
+        image.height = Math.max(1, Math.round(bitmap.height * scale));
+        image.getContext('2d').drawImage(bitmap, 0, 0, image.width, image.height);
+        if (!state.image) state.oldTilt = state.params[2];
+        state.image = image;
+        state.imageName = file.name;
+        setTilt(0);
+        showPhoto();
+    } catch {
+        if (ticket === photoTicket) $('photo-name').textContent = 'Could not read this photo. Try a PNG, JPEG or WebP.';
+    } finally { bitmap?.close(); }
+};
+
+for (const id of ['card', 'mask', 'plot']) {
+    $(id).onclick = () => {
+        if (!ready || !shape || $('bad-word').textContent) return warn('Check the text before saving.');
+        const svg = id === 'plot' ? plotSVG(shape, state) : cardSVG(shape, state, id === 'mask');
+        download(new Blob([svg], { type: 'image/svg+xml' }), `gpu-font-${plate.id}-${id}.svg`);
+    };
+}
+
 $('color1').oninput = e => { state.ink = e.target.value; colors(); };
 $('color2').oninput = e => { state.paper = e.target.value; colors(); };
 $('reverse').onclick = () => {
@@ -557,7 +685,7 @@ $('byline').onclick = $('explain').onclick = () => {
     const face = faceById.get(state.font);
     $('current-cut').textContent = face.name + ' ' + face.style;
     $('designer').textContent = face.designer || 'Imported font';
-    const original = state.font === plate.font && state.text === plate.text;
+    const original = state.font === plate.font && state.text === plate.text && state.other === plate.other && !state.image;
     $('observation').textContent = original ? plate.note : '';
     $('related').hidden = !original;
     $('related').href = '?view=type&proof=overprint#' + plate.study;
@@ -565,18 +693,22 @@ $('byline').onclick = $('explain').onclick = () => {
     const drawing = $('proof-drawing');
     $('plain-proof').hidden = !shape;
     if (shape) {
-        drawing.setAttribute('aria-label', state.text + ' in ' + face.name);
+        drawing.setAttribute('aria-label', sample(scene, state) + ' in ' + face.name);
         drawProof(drawing, shape);
         $('plain-proof').style.backgroundColor = state.paper;
         $('plain-proof').style.color = stage.style.getPropertyValue('--ui');
     }
-    $('curve-count').textContent = shape?.curves.length ?? '—';
+    $('curve-count').textContent = shape ? shape.curves.length + (shape.other?.curves.length ?? 0) : '—';
     $('frame-size').textContent = ready ? `${canvas.width} × ${canvas.height}` : 'Still preview';
-    const revision = location.hostname === 'eric-rolph.github.io' ? 'HEAD' : 'codex/type-specimens';
+    const revision = location.hostname === 'eric-rolph.github.io' ? 'HEAD' : 'codex/type-instruments';
     $('source-file').href = `https://github.com/eric-rolph/gpu-shape-morphing/blob/${revision}/src/${scene.file}.js`;
     $('explanation').showModal();
 };
 for (const dialog of document.querySelectorAll('#gallery dialog')) {
+    new MutationObserver(() => {
+        if (dialog.open) instrument?.silence();
+        else invalidate();
+    }).observe(dialog, { attributes: true, attributeFilter: ['open'] });
     dialog.querySelector('.dismiss').onclick = () => dialog.close();
     dialog.onclick = e => {
         const r = dialog.getBoundingClientRect();

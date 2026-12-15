@@ -25,6 +25,7 @@ export function clockAtlas(face) {
 
 export const clock = {
     id: 'clock', title: 'Rolling clock', font: 'bigshoulders', text: '0123456789',
+    outline: clockAtlas,
     paper: '#ffb643', ink: '#1c1510',
     controls: [
         { label: 'Roll time', min: 0, max: 1000, step: 10, value: 680, unit: ' ms' },

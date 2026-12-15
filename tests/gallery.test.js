@@ -6,6 +6,9 @@ import { typefaces, specimens } from '../src/specimens.js';
 import { platesFor } from '../src/plates.js';
 import { MAX_CURVES } from '../src/shapes.js';
 import { fieldLayout } from '../src/engine.js';
+import { proofGeometry } from '../src/proof.js';
+import { plotSVG, tracks } from '../src/lathe.js';
+import { cardSVG } from '../src/kinegram.js';
 
 globalThis.self = globalThis;
 await import('../src/vendor/opentype.min.js');
@@ -16,7 +19,7 @@ const faces = typefaces.map(entry => {
 
 describe('GPU playground', () => {
     it('provides a working preset, shader or point renderer and still frame per scene', () => {
-        assert.equal(new Set(scenes.map(s => s.id)).size, 8);
+        assert.equal(new Set(scenes.map(s => s.id)).size, 16);
         assert.deepEqual(rgb('#00ff33'), [0, 1, .2]);
         for (const item of scenes) {
             assert.ok(faces.some(face => face.id === item.font));
@@ -31,9 +34,9 @@ describe('GPU playground', () => {
         }
     });
 
-    it('links 32 distinct prints to the library and represents every cut', () => {
+    it('links 64 distinct prints to the library and represents every cut', () => {
         const prints = scenes.flatMap(platesFor);
-        assert.equal(prints.length, 32);
+        assert.equal(prints.length, 64);
         assert.deepEqual(new Set(prints.map(p => p.font)), new Set(faces.map(f => f.id)));
         for (const key of ['id', 'note', 'poster']) {
             assert.equal(new Set(prints.map(p => p[key])).size, prints.length, key);
@@ -61,7 +64,11 @@ describe('GPU playground', () => {
                     assert.ok(value >= min && value <= max && Number.isInteger((value - min) / step), p.id);
                 }
                 const face = faces.find(f => f.id === p.font);
-                const shape = outlineFor(scene, face, p.text);
+                const shape = outlineFor(scene, face, p.text, p.other);
+                if (scene.dual) {
+                    assert.ok(p.other && p.other !== p.text);
+                    assert.ok(shape.other.curves.length && shape.other.curves.length <= MAX_CURVES, p.id);
+                }
                 assert.ok(shape.curves.length && shape.curves.length <= MAX_CURVES, p.id);
                 if (p.text === 'ffi') assert.equal(shape.metrics.glyphs, 1);
                 if (p.text === 'Tide') assert.equal(shape.metrics.glyphs, 3);
@@ -101,5 +108,54 @@ describe('GPU playground', () => {
             assert.equal(new Set(cells).size, 10);
             for (const [a, b, c] of curves) assert.ok(cells[a] === cells[b] && cells[b] === cells[c]);
         }
+    });
+
+    it('keeps the two views of a sculpture separate and at the same height in its proof', () => {
+        const scene = scenes.find(s => s.id === 'janus');
+        const face = faces.find(f => f.id === scene.font);
+        const shape = outlineFor(scene, face, 'A', 'YES');
+        const { points, curves } = proofGeometry(shape);
+        const split = shape.points.length;
+        const left = points.slice(0, split), right = points.slice(split);
+        assert.ok(Math.max(...left.map(p => p.x)) < Math.min(...right.map(p => p.x)));
+        for (const part of [left, right]) {
+            assert.ok(Math.abs(Math.max(...part.map(p => Math.abs(p.y))) - .5) < 1e-7);
+        }
+        assert.equal(curves.length, shape.curves.length + shape.other.curves.length);
+        for (const curve of curves) {
+            assert.ok(curve.every(i => i < split) || curve.every(i => i >= split && i < points.length));
+        }
+        assert.throws(() => outlineFor(scene, face, 'A', ' '), /character/);
+    });
+
+    it('matches the physical mask to the second set of stripes on every card', () => {
+        const scene = scenes.find(s => s.id === 'kinegram');
+        for (const p of platesFor(scene)) {
+            const shape = outlineFor(scene, faces.find(f => f.id === p.font), p.text, p.other);
+            const card = cardSVG(shape, p), mask = cardSVG(shape, p, true);
+            for (const svg of [card, mask]) {
+                assert.match(svg, /width="160mm" height="100mm"/);
+                assert.ok(svg.includes('rotate(' + -p.params[1] + ')'));
+                assert.doesNotMatch(svg, /NaN|Infinity|<text/);
+            }
+            assert.ok(card.includes('<clipPath id="b">' + mask.match(/<path[^>]+\/>/)[0] + '</clipPath>'));
+            assert.doesNotMatch(mask, /<rect/);
+            assert.equal((card.match(/clip-path=/g) || []).length, 2);
+            assert.equal(cardSVG(shape, { ...p, params: [...p.params.slice(0, 2), 0] }), card);
+        }
+    });
+
+    it('writes two closed plotter paths per contour and respects the chosen frame', () => {
+        const scene = scenes.find(s => s.id === 'lathe');
+        const [plate] = platesFor(scene);
+        const shape = outlineFor(scene, faces.find(f => f.id === plate.font), plate.text);
+        const drawing = tracks(shape);
+        assert.equal(drawing.paths.length, 3);
+        const frame = { ...plate, drag: [0, 0], time: 0 };
+        const svg = plotSVG(shape, frame);
+        assert.equal((svg.match(/<path d="M[^"]+Z"/g) || []).length, 6);
+        assert.equal((svg.match(/<g id="pen-/g) || []).length, 2);
+        assert.doesNotMatch(svg, /NaN|Infinity|<image|<rect/);
+        assert.ok(svg !== plotSVG(shape, { ...frame, time: 1 }));
     });
 });

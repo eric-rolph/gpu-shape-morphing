@@ -1,4 +1,4 @@
-/* The preview is the stage. The eight prints below it are frames from the same shaders. */
+/* The preview is the stage. Each thumbnail is a frame from its shader. */
 .masthead h1 a { display: flex; align-items: center; gap: 5px; }
 .masthead h1 a svg { width: 14px; }
 #gallery {
@@ -37,7 +37,7 @@
     overflow: hidden;
     isolation: isolate;
     color: var(--ui, white);
-    background-color: var(--base, #3020f8);
+    background-color: var(--base, #e0d8fc);
     --rim: color-mix(in srgb, currentColor 55%, transparent);
     --wash: color-mix(in srgb, var(--base, #3020f8) 86%, transparent);
     --ui-size: 43px;
@@ -66,7 +66,7 @@
 #output { display: flex; align-items: center; gap: 10px; }
 #record { min-width: var(--ui-size); gap: 0; }
 #screen #record.recording { background: #b11b13; border-color: transparent; color: white; padding-inline: 12px; gap: 4px; font-variant-numeric: tabular-nums; }
-#customize, #focus, #capture, #record, #motion, .speed {
+#customize, #focus, #capture, #record, #motion, #sound, .speed {
     height: var(--ui-size);
     border-radius: 32px;
     background: var(--wash);
@@ -79,6 +79,9 @@
 #screen #motion:hover, #screen #customize:hover { background: var(--base); color: var(--ui); border-color: currentColor; }
 #screen #capture:hover, #screen #focus:hover, #screen #record:hover, .speed:hover { border-color: currentColor; }
 #transport { gap: 10px; }
+#screen #sound { padding-inline: 13px; gap: 7px; }
+#screen #sound[aria-pressed=true] { background: var(--ui); color: var(--base); }
+#screen #sound:hover { border-color: currentColor; }
 .speed { position: relative; display: flex; align-items: center; }
 .speed select { width: 79px; font-size: 15px; height: 100%; text-align: center; padding-right: 17px; appearance: none; font-weight: 575; }
 .speed select option { color: var(--black); background: var(--white); }
@@ -111,7 +114,7 @@
 #plates button::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--rim); border-radius: inherit; }
 #plates button[aria-pressed=true] { outline: 2px solid currentColor; outline-offset: 2px; }
 #plates button:hover::after, #plates button:focus-visible::after { border: 2px solid currentColor; }
-#screen:is([data-scene=wave], [data-scene=particles], [data-scene=clock]) :is(.stage-caption,.hint) {
+#screen:is([data-scene=wave], [data-scene=particles], [data-scene=clock], [data-scene=gravity], [data-scene=score]) :is(.stage-caption,.hint) {
     background: var(--wash);
     box-shadow: 0 0 0 5px var(--wash);
     border-radius: 5px;
@@ -128,6 +131,17 @@
     #plates button { width: clamp(31px, 10cqw, 42px); height: 31px; }
     #screen #byline { font-size: 13px; }
     .stage-caption { max-width: calc(100% - 176px); }
+    #screen[data-scene=score] .stage-caption { max-width: calc(100% - 310px); }
+}
+@container stage (width < 490px) {
+    #screen[data-scene=score] .stage-caption { max-width: calc(100% - 220px); }
+    #screen[data-scene=score] #customize { width: var(--ui-size); padding: 0; }
+    #screen[data-scene=score] #customize span { display: none; }
+}
+@container stage (width < 385px) {
+    #screen #sound { width: var(--ui-size); padding: 0; }
+    #screen #sound span { display: none; }
+    #screen[data-scene=score] .stage-caption { max-width: calc(100% - 158px); }
 }
 @container stage (width < 370px) {
     .stage-caption { max-width: calc(100% - 126px); }
@@ -138,11 +152,27 @@
 #screen:has(#gpu-message:not([hidden])) #plates { bottom: calc(var(--edge) + 47px); }
 #gpu-message { position: absolute; inset: auto 10px var(--edge); text-align: center; }
 #gpu-message a { font-weight: 650; }
-#experiments {
+#strip {
     display: grid;
-    grid-template-columns: repeat(8, minmax(0, 1fr));
-    gap: clamp(11px, 1.1vw, 24px);
-    padding: clamp(18px, 2.7vh, 34px) var(--side) clamp(16px, 2.35vh, 30px);
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    padding-inline: max(0px, var(--side) - 24px);
+}
+#strip > button {
+    width: clamp(34px, 3vw, 58px);
+    height: 66px;
+    margin-bottom: 23px;
+}
+#strip > button svg { width: 23px; height: 23px; }
+#strip > button:disabled { opacity: .2; }
+#experiments {
+    --gap: clamp(11px, 1.1vw, 24px);
+    --visible: 8;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: calc((100% + var(--gap)) / var(--visible) - var(--gap));
+    gap: var(--gap);
+    padding: clamp(18px, 2.7vh, 34px) 6px clamp(16px, 2.35vh, 30px);
     overflow-x: auto;
     scrollbar-width: none;
 }
@@ -166,7 +196,7 @@
 #experiments button[aria-pressed=true] img { outline: 2px solid var(--black); outline-offset: 3px; }
 #experiments button[aria-pressed=true] { font-weight: 685; }
 #gallery:has(#focus[aria-pressed=true]) { display: block; }
-#gallery:has(#focus[aria-pressed=true]) :is(.engine-head,#experiments) { display: none; }
+#gallery:has(#focus[aria-pressed=true]) :is(.engine-head,#strip) { display: none; }
 #gallery:has(#focus[aria-pressed=true]) #playground { height: 100dvh; grid-template-rows: 1fr; }
 
 #controls {
@@ -182,7 +212,7 @@
 #restore-scene svg { width: 16px; }
 #shut { height: 30px; width: 30px; border-radius: 50%; background: var(--field); }
 #controls label, #atlas label { font-weight: 550; font-size: 14px; display: block; }
-#word, #cut, #atlas select, #charset {
+#word, #other, #cut, #atlas select, #charset {
     display: block;
     width: 100%;
     margin: 7px 0 16px;
@@ -192,7 +222,11 @@
     border-radius: 7px;
     font-size: 15px;
 }
-#word { font-size: 21px; letter-spacing: -.03em; }
+#word, #other { font-size: 21px; letter-spacing: -.03em; }
+.extras { display: flex; flex-wrap: wrap; gap: 11px 16px; margin-top: 18px; }
+.extras button { gap: 6px; font-size: 14px; }
+.extras button svg { width: 15px; }
+.extras small { overflow-wrap: anywhere; width: 100%; line-height: 1.38; }
 #cut { margin-bottom: 10px; }
 #local-font { font-size: 13px; gap: 5px; }
 #local-font svg { width: 16px; }
@@ -272,7 +306,7 @@
 #atlas footer svg { width: 16px; }
 
 @media (max-width: 1090px) {
-    #experiments { grid-template-columns: repeat(8, minmax(122px, 1fr)); }
+    #experiments { --visible: 6; }
     #experiments img { height: 86px; }
     #all-plates span { display: none; }
     .engine-head nav { gap: 20px; }
@@ -289,16 +323,17 @@
     #screen button, .hint, .speed select { font-size: 13px; }
     #all-plates svg { margin-right: 4px; width: 14px; }
     #customize, #capture { padding-inline: 13px; gap: 6px; }
-    #experiments { padding-block: 17px; }
+    #experiments { --visible: 4; padding-block: 17px; }
     #experiments img { margin-bottom: 8px; }
     .workbench:has(#controls:not([hidden])) { flex-direction: column; }
-    #gallery:has(#controls:not([hidden])) #experiments { display: none; }
+    #gallery:has(#controls:not([hidden])) #strip { display: none; }
     #controls { width: 100%; height: min(45%, 370px); padding: 0 18px 16px; }
     .rack-title { position: sticky; top: 0; background: var(--white); z-index: 1; padding-block: 12px; }
-    #word, #cut, #atlas select, #charset { font-size: 16px; }
+    #word, #other, #cut, #atlas select, #charset { font-size: 16px; }
     #screen:has(+ #controls:not([hidden])) .hint { display: none; }
 }
 @media (max-width: 600px) {
+    #experiments { --visible: 3; }
     #scene-title { font-size: 23px; }
     .stage-tools { gap: 8px; }
     #explain { min-width: 26px; }
@@ -310,6 +345,9 @@
     .atlas-settings { grid-template-columns: 1fr 88px; gap: 8px; }
     #pack { padding-inline: 12px; }
     #atlas footer { gap: 9px; }
+}
+@media (max-width: 455px) {
+    #experiments { --visible: 2; }
 }
 @media (max-width: 369px) {
     #gallery { --side: 13px; --edge: 15px; }
@@ -328,7 +366,7 @@
     #screen .hint { display: none; }
     #screen { --ui-size: 35px; }
     #scene-title { font-size: 22px; }
-    #experiments { padding-block: 11px; grid-template-columns: repeat(8, minmax(100px, 1fr)); }
+    #experiments { padding-block: 11px; }
     #experiments img { height: 62px; margin-bottom: 6px; }
     #experiments button { font-size: 13px; }
 }

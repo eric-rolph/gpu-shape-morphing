@@ -4,18 +4,26 @@
 [![GitHub Pages](https://img.shields.io/badge/Open-GitHub%20Pages-BCADFF)](https://eric-rolph.github.io/gpu-shape-morphing/)
 [![License: MIT](https://img.shields.io/badge/Code-MIT-34d399)](LICENSE)
 
-Explore **32 moving prints** across eight WebGL 2 experiments. Inspect the outlines, compare 128 pairs in TypeMorph or build a distance-field atlas from your own font. The browser reads the font files locally. There is no build step.
+Explore **64 moving prints** across 16 WebGL 2 experiments. Carve two words into one sculpture, play a letter as music or weave it into cloth. Inspect the outlines, compare 128 pairs in TypeMorph or build a distance-field atlas from your own font. Fonts and photos stay on your device. There is no build step.
 
-![Three rotating bands of Kalnia type in the GPU Font Engine playground](demo.png)
+![One sculpture carved from an A and a B in Unbounded ExtraBold](demo.png)
 
 ## Playground
 
-Run `python -m http.server 10101 --bind 127.0.0.1` in the repository and [open the playground](http://127.0.0.1:10101/). Open [All 32 prints](http://127.0.0.1:10101/?view=prints) to browse by experiment or typeface.
+Run `python -m http.server 10101 --bind 127.0.0.1` in the repository and [open the playground](http://127.0.0.1:10101/). Open [All 64 prints](http://127.0.0.1:10101/?view=prints) to browse by experiment or typeface.
 
-Try the [chrome œ](http://127.0.0.1:10101/?demo=chrome&plate=oe), the [stacked asterisk](http://127.0.0.1:10101/?demo=contours&plate=asterisk) or the [Literata ffi](http://127.0.0.1:10101/?demo=lens&plate=hooks). Click the typeface name for the designer credit, original shapes and a note about the drawing. **Show points** exposes the quadratic segments sent to the renderer. The Overprint link opens a related TypeMorph proof.
+Try turning [NO into YES](http://127.0.0.1:10101/?demo=janus&plate=verdict), playing [a row of minims](http://127.0.0.1:10101/?demo=score&plate=metre) or growing [a garden in a lowercase g](http://127.0.0.1:10101/?demo=reef&plate=lower-loop). Click the typeface name for the designer credit, original shapes and a note about the drawing. **Show points** exposes the quadratic segments sent to the renderer. The Overprint link opens a related TypeMorph proof.
 
 | Experiment | Try it | How it works |
 | --- | --- | --- |
+| [Janus](http://127.0.0.1:10101/?demo=janus) | Turn the block a quarter turn. Set two words in Customize. | [Two perpendicular cuts](src/janus.js) leave one volume with two different silhouettes. |
+| [Type harp](http://127.0.0.1:10101/?demo=score) | Enable sound. Pause the sweep to play solo, then drag up to transpose. | [Horizontal slices](src/score.js) turn the outlines into a score. Each new stroke plucks a synthesized string. |
+| [Living ink](http://127.0.0.1:10101/?demo=reef) | Draw a line through the ink and watch it branch. | [Reaction and diffusion](src/reef.js) inside the letter produce an evolving relief. |
+| [Gravity](http://127.0.0.1:10101/?demo=gravity) | Steer marbles into the valleys of a W. | [GPU collision detection](src/gravity.js) uses the distance to the nearest stroke and neighboring marbles. |
+| [Jacquard](http://127.0.0.1:10101/?demo=jacquard) | Pull the fabric and change the thread count. | [Warp and weft](src/jacquard.js) trade places where each crossing samples the ink. |
+| [Type screen](http://127.0.0.1:10101/?demo=mosaic) | Hold to magnify the rings. In Customize, choose a local photo and up to eight characters. | [Glyphs ordered by ink area](src/screen.js) form the tones of a picture. |
+| [Kinegram](http://127.0.0.1:10101/?demo=kinegram) | Slide a striped mask across two interlaced words. | [Alternating slits](src/kinegram.js) reveal one word or the other. |
+| [Rose engine](http://127.0.0.1:10101/?demo=lathe) | Drag up to widen the loops, then sideways to turn the wheels. | [Two rotating pens](src/lathe.js) travel at constant speed along the contours. |
 | [Type orbit](http://127.0.0.1:10101/?demo=orbit) | Spin the lettering sideways or drag down to look into the rings. | [Two cylinder intersections](src/orbit.js) project the same text onto front and back faces. |
 | [Liquid chrome](http://127.0.0.1:10101/?demo=chrome) | Tilt the light and change the bevel. | [Distance gradients](src/surfaces.js) give the surface its reflective highlights. |
 | [Wave press](http://127.0.0.1:10101/?demo=wave) | Change the number of lines in a moving poster. | [Warped texture coordinates](src/displays.js) bend the baseline and invert alternating rows as their contours fill in. |
@@ -27,9 +35,14 @@ Try the [chrome œ](http://127.0.0.1:10101/?demo=chrome&plate=oe), the [stacked 
 
 Open **Customize** to change the text, cut, colors or effect parameters. The clock uses the digits of the selected font. **Import font** accepts TTF, OTF and WOFF files. Each of the four variations keeps its edits until you reload. The URL links to the original setting and excludes custom edits and imported fonts. **Reset** restores just the current variation.
 
-Use **← →** to switch experiments, **↑ ↓** to change variations, **Space** to pause and **H** to expand the preview. The information button explains the current shader and reports its curve count. **Save frame** exports the artwork as a PNG. Where browser recording is available, the video button records the canvas for up to 12 seconds. Click it again to finish early. Recordings contain no audio or controls.
+Use **← →** to switch experiments, **↑ ↓** to change variations, **Space** to pause and **H** to expand the preview. The information button explains the current shader and reports its curve count. **Save frame** exports the artwork as a PNG. Where browser recording is available, the video button records the canvas for up to 12 seconds. Click it again to finish early. To record Type harp with audio, turn sound on before starting the recording. Supported browsers capture the synthesizer directly.
 
 The playground starts paused when reduced motion is requested. Without WebGL 2 it shows still previews and links to the Canvas 2D editor.
+
+### Make a moving card or a pen drawing
+
+- In **Kinegram → Customize**, set both texts, choose a dark ink and a light paper, then download **Card SVG** and **Mask SVG**. Print both at actual size (160 × 100 mm), the card on paper and the mask on transparent film. Lay the film over the card with the stripes running in the same direction on both layers. Move across the stripes by half a pitch to switch words. At 25 stripe pairs per 10 cm, the shift is 2 mm. Mask opacity affects only the preview.
+- In **Rose engine → Customize**, pause at the desired phase and select **Save plotter SVG**. The two pen groups each contain a closed polyline for every contour. The paper color is omitted. Reduce turns or pen throw for more white space on paper.
 
 ## Build a font atlas
 
@@ -72,6 +85,8 @@ Save the following as an HTML file beside `index.html` and open it through the l
 ```
 
 For motion, call `render` from `requestAnimationFrame` with elapsed seconds in `time`. Coordinates for `pointer` and `drag` are relative to the center in canvas-height units, positive y up. Set `clock` to local seconds since midnight for the clock. Call `engine.dispose()` when the renderer is no longer needed.
+
+For Janus and Kinegram, `outlineFor(scene, face, text, otherText)` supplies a second outline in `shape.other`. The shader reads the two fields independently with `sdf` and `sdfB`. Type screen accepts an optional local canvas as `frame.image`. Simulations such as Living ink and Gravity retain their own GPU state between frames and release it on a scene change.
 
 ## TypeMorph
 

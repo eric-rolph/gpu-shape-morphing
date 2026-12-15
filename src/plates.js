@@ -1,10 +1,114 @@
 // A plate pairs a specific setting with an observation about its drawing.
 // The first in each series takes its settings from the live shader defaults.
-function plate(id, study, note, font, text, ink, paper, params) {
-    return { id, study, note, font, text, ink, paper, params };
+function plate(id, study, note, font, text, ink, paper, params, other) {
+    return { id, study, note, font, text, ink, paper, params, other };
 }
 
 const series = {
+    janus: [
+        plate('alphabet', 'the-apex',
+            'Find the triangular counter in A. Turn the block a quarter turn and trace the two tunnels that make the bowls of B.'),
+        plate('eight-and', 'two-counters',
+            'Look through the holes in the eight. Both cut across the loops of an ampersand running from front to back.',
+            'bagelfatone', '8', '#fb8eff', '#240f52', [0, -29, 31], '&'),
+        plate('verdict', 'poster-capitals',
+            'Read NO head on, then turn it until it says YES. The diagonal of the N becomes a row of ramps through three narrow capitals.',
+            'bigshoulders', 'NO', '#e3fd4d', '#073535', [0, 13, 48], 'YES'),
+        plate('serpentine', 'the-leg-of-r',
+            'Watch the foot of the R slip under the spine of the S. Where the two curves meet, the cut twists in two directions at once.',
+            'biorhyme', 'R', '#fc8d87', '#ffdf77', [0, 20, 36], 'S')
+    ],
+    score: [
+        plate('glissando', 'the-spine-of-s',
+            'Sweep slowly around the first bend of the S. Each string catches the curve a fraction later than its neighbor.'),
+        plate('arpeggio', 'italic-flourish',
+            'Follow the long arm of the ampersand from left to right. It climbs the scale one string at a time.',
+            'fraunces-i', '&', '#dfff3b', '#111531', [16, 5, 85]),
+        plate('refrain', 'an-inward-turn',
+            'The first 3 plays a short phrase. Its twin repeats it. Drag backwards to hear the answer in reverse.',
+            'ojuju', '33', '#5710a3', '#fffbd5', [10, 7, 52]),
+        plate('metre', 'a-row-of-minims',
+            'Each upright in minim plays a chord. Listen for the high notes the two dots add to the rhythm.',
+            'anybody-condensed', 'minim', '#50cfff', '#11042e', [8, 4, 35])
+    ],
+    reef: [
+        plate('soft-knot', 'a-soft-knot',
+            'Draw a loop inside the round terminal at the right. Compare the paths that form there with the ones that squeeze through the crossing.'),
+        plate('lower-loop', 'a-single-storey',
+            'Follow the long channel under the bowl of the g. Drag a line through the stroke below it and watch the pattern turn the corner.',
+            'climatecrisis', 'g', '#d3ff2a', '#0a2d28', [50, 65, 48]),
+        plate('cousins', 'rotational-cousins',
+            'Try to send a bloom from the bowl to the terminal of the six. Watch where the connecting stroke narrows to a hairline.',
+            'kalnia', '69', '#ffaaff', '#231060', [81, 96, 74]),
+        plate('twins', 'reversing-the-stress',
+            'Compare the two o forms. The broad tops and bottoms have room for branching, while the narrow sides funnel the growth into a single line.',
+            'ojuju', 'oo', '#8e23a1', '#ffd5a0', [55, 65, 41])
+    ],
+    gravity: [
+        plate('pinball', 'four-diagonals',
+            'Roll a marble down each of the four diagonals. The two valleys of the W collect the balls that clear the outer tips.'),
+        plate('looping', 'a-soft-knot',
+            'A marble inside the upper loop stays there even when the board turns upside down. Try steering the others around the long tail.',
+            'kalnia', '&', '#ff5931', '#4f1c36', [86, 65, 78]),
+        plate('scoop', 'an-inward-turn',
+            'Aim a marble into the open side of the three. The two terminals turn inward like the lips of a scoop.',
+            'ojuju', '3', '#9bf9da', '#036457', [54, 71, 94]),
+        plate('gridlock', 'a-small-grid',
+            'Follow the four bars past the central opening. See how many marbles will fit between the parallel strokes.',
+            'spacemono', '#', '#332567', '#ff9ac4', [108, 48, 73])
+    ],
+    mosaic: [
+        plate('saturn', 'broken-strokes',
+            'The M and the L take the same space in Space Mono. Find them at opposite ends of the tonal scale.'),
+        plate('ephemeris', 'a-foot-for-one',
+            'Look for the figure one in the shadows. Its foot gives it just enough weight to show up on the dark side.',
+            'biorhyme', '12345678', '#fe75cd', '#120529', [45, 126, -18]),
+        plate('crater', 'a-tail-below',
+            'Find a patch of Q forms. Even at this size their tails give the surface a grain that runs down and to the right.',
+            'bagelfatone', 'ABCDGQRT', '#802ead', '#ffd6d7', [36, 122, 7]),
+        plate('asteroid', 'the-enclosing-stroke',
+            'A tiny at sign carries more ink than any of its neighbors. Look for a cluster on the bright side of the planet.',
+            'unbounded', '?!&*#%$@', '#6affcb', '#021d32', [67, 103, 33])
+    ],
+    jacquard: [
+        plate('monogram', 'broken-strokes',
+            'Start at the pointed foot of the R. Count how many steps the loom gives the diagonal, then halve the thread count.'),
+        plate('swatch', 'a-broad-knot',
+            'Trace the paths of the two threads where the ampersand crosses itself. Watch them trade places at the edge of the loop.',
+            'kalnia', '&', '#ccfb6a', '#2638a1', [61, 84, 2]),
+        plate('selvage', 'four-diagonals',
+            'Follow the sharp vertices of the W from one fold to the next. At what point does the light make a fine diagonal disappear?',
+            'playfair-i', 'W', '#fff4cb', '#0a5142', [105, 72, 1]),
+        plate('damask', 'six-petals',
+            'Look for the gaps between the petals. Reduce the number of threads until the tips start touching.',
+            'fraunces-soft', '*', '#571648', '#ff9555', [46, 51, 3])
+    ],
+    kinegram: [
+        plate('hours', 'narrow-columns',
+            'Slide the mask just far enough to exchange OPEN for SHUT. At the midpoint you can see how little space the narrow capitals need.'),
+        plate('question', 'question-from-below',
+            'The dot holds its place beneath a hook or a stem. Lower the mask opacity to see how the two pieces interlock.',
+            'unbounded', '?', '#4c0a74', '#ffc3d9', [20, 0, 100], '!'),
+        plate('two-sided', 'from-b-to-eight',
+            'Watch the straight stem dissolve into the side of the eight. Both counters stay open through the change.',
+            'biorhyme', 'B', '#005a43', '#f0ff8a', [30, 60, 100], '8'),
+        plate('direction', 'the-fork-of-y',
+            'Catch the Y in DAY as it gives way to the T in NIGHT. The change in the number of letters alters the height of the line.',
+            'anybody-wide', 'DAY', '#222222', '#fff9de', [45, 20, 100], 'NIGHT')
+    ],
+    lathe: [
+        plate('banknote', 'the-waist-of-eight',
+            'Follow the pen around the narrow waist of the eight. Count the places where the lines around the two bowls cross.'),
+        plate('finial', 'the-ball-terminal',
+            'Look at the rosette that gathers at the terminal of the f. Shorten the pen throw to separate the fine strokes.',
+            'playfair-i', 'f', '#ffa08a', '#280c48', [55, 40, 7]),
+        plate('seal', 'inside-the-circle',
+            'The pen traces a letter and two concentric rings. Follow the gap around the C as the inner and outer loops turn against one another.',
+            'unbounded', '©', '#a6ff57', '#051c1a', [37, 32, 12]),
+        plate('waltz', 'a-double-bend',
+            'The pen changes direction at every turn of the section sign. Look for the small diamond where two sets of loops meet.',
+            'literata', '§', '#3700bc', '#ffaece', [22, 71, 3])
+    ],
     orbit: [
         plate('rondo', 'the-leg-of-r',
             'Follow the leg of the R around the bend. Its hairline joint nearly disappears while the broad foot is still in view.'),
@@ -116,6 +220,7 @@ export function platesFor(scene) {
         ...item,
         font: item.font ?? scene.font,
         text: item.text ?? scene.text,
+        other: item.other ?? scene.other,
         ink: item.ink ?? scene.ink,
         paper: item.paper ?? scene.paper,
         params: item.params ?? scene.controls.map(control => control.value),
