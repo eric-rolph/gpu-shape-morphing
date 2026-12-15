@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { scenes, outlineFor, rgb } from '../src/scenes.js';
-import { typefaces } from '../src/specimens.js';
+import { typefaces, specimens } from '../src/specimens.js';
+import { platesFor } from '../src/plates.js';
 import { MAX_CURVES } from '../src/shapes.js';
 import { fieldLayout } from '../src/engine.js';
 
@@ -27,6 +28,44 @@ describe('GPU playground', () => {
             for (const hex of [item.ink, item.paper]) assert.match(hex, /^#[0-9a-f]{6}$/i);
             const poster = readFileSync(new URL(`../src/previews/${item.id}.webp`, import.meta.url));
             assert.equal(poster.toString('ascii', 8, 12), 'WEBP');
+        }
+    });
+
+    it('links 32 distinct prints to the library and represents every cut', () => {
+        const prints = scenes.flatMap(platesFor);
+        assert.equal(prints.length, 32);
+        assert.deepEqual(new Set(prints.map(p => p.font)), new Set(faces.map(f => f.id)));
+        for (const key of ['id', 'note', 'poster']) {
+            assert.equal(new Set(prints.map(p => p[key])).size, prints.length, key);
+        }
+        for (const p of prints) {
+            assert.match(p.id, /^[a-z-]+$/);
+            assert.ok(specimens.some(s => s.id === p.study), p.study);
+            const webp = readFileSync(new URL('../' + p.poster, import.meta.url));
+            assert.equal(webp.toString('ascii', 8, 12), 'WEBP', p.id);
+        }
+    });
+
+    it('renders each print with supported text and repeatable control settings', () => {
+        for (const scene of scenes) {
+            const prints = platesFor(scene);
+            assert.equal(prints.length, 4);
+            assert.equal(prints[0].font, scene.font);
+            assert.equal(prints[0].text, scene.text);
+            assert.deepEqual(prints[0].params, scene.controls.map(c => c.value));
+            for (const p of prints) {
+                for (const hex of [p.ink, p.paper]) assert.match(hex, /^#[0-9a-f]{6}$/i);
+                assert.equal(p.params.length, scene.controls.length);
+                for (const [i, value] of p.params.entries()) {
+                    const { min, max, step } = scene.controls[i];
+                    assert.ok(value >= min && value <= max && Number.isInteger((value - min) / step), p.id);
+                }
+                const face = faces.find(f => f.id === p.font);
+                const shape = outlineFor(scene, face, p.text);
+                assert.ok(shape.curves.length && shape.curves.length <= MAX_CURVES, p.id);
+                if (p.text === 'ffi') assert.equal(shape.metrics.glyphs, 1);
+                if (p.text === 'Tide') assert.equal(shape.metrics.glyphs, 3);
+            }
         }
     });
 

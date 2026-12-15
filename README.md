@@ -4,28 +4,30 @@
 [![GitHub Pages](https://img.shields.io/badge/Open-GitHub%20Pages-BCADFF)](https://eric-rolph.github.io/gpu-shape-morphing/)
 [![License: MIT](https://img.shields.io/badge/Code-MIT-34d399)](LICENSE)
 
-One set of font outlines drives eight interactive WebGL 2 experiments, a texture atlas builder and the TypeMorph editor. The browser reads the font files locally. There is no build step.
+Explore **32 moving prints** across eight WebGL 2 experiments. Inspect the outlines, compare 128 pairs in TypeMorph or build a distance-field atlas from your own font. The browser reads the font files locally. There is no build step.
 
-![Three rotating bands of Unbounded type in the GPU Font Engine playground](demo.png)
+![Three rotating bands of Kalnia type in the GPU Font Engine playground](demo.png)
 
 ## Playground
 
-Run `python -m http.server 10101 --bind 127.0.0.1` in the repository and [open the playground](http://127.0.0.1:10101/). Each link below opens a live experiment on that server.
+Run `python -m http.server 10101 --bind 127.0.0.1` in the repository and [open the playground](http://127.0.0.1:10101/). Open [All 32 prints](http://127.0.0.1:10101/?view=prints) to browse by experiment or typeface.
+
+Try the [chrome œ](http://127.0.0.1:10101/?demo=chrome&plate=oe), the [stacked asterisk](http://127.0.0.1:10101/?demo=contours&plate=asterisk) or the [Literata ffi](http://127.0.0.1:10101/?demo=lens&plate=hooks). Click the typeface name for the designer credit, original shapes and a note about the drawing. **Show points** exposes the quadratic segments sent to the renderer. The Overprint link opens a related TypeMorph proof.
 
 | Experiment | Try it | How it works |
 | --- | --- | --- |
 | [Type orbit](http://127.0.0.1:10101/?demo=orbit) | Spin the lettering sideways or drag down to look into the rings. | [Two cylinder intersections](src/orbit.js) project the same text onto front and back faces. |
 | [Liquid chrome](http://127.0.0.1:10101/?demo=chrome) | Tilt the light and change the bevel. | [Distance gradients](src/surfaces.js) give the surface its reflective highlights. |
-| [Wave press](http://127.0.0.1:10101/?demo=wave) | Change the number of lines in a moving poster. | [Warped texture coordinates](src/displays.js) repeat a word in alternating solid and outline rows. |
+| [Wave press](http://127.0.0.1:10101/?demo=wave) | Change the number of lines in a moving poster. | [Warped texture coordinates](src/displays.js) bend the baseline and invert alternating rows as their contours fill in. |
 | [Particle field](http://127.0.0.1:10101/?demo=particles) | Brush across the type, release and watch it reassemble. | [Transform feedback](src/particles.js) stores particle positions and velocities on the GPU. |
 | [Contour map](http://127.0.0.1:10101/?demo=contours) | Pull the rings around a letter or a number. | [Bands of equal distance](src/surfaces.js) trace the edges inside and outside the glyph. |
 | [Rolling clock](http://127.0.0.1:10101/?demo=clock) | Compare the same time in different cuts. Drag across the clock to change the time. | [Ten cached digits](src/displays.js) supply six independently animated positions. |
 | [Halftone print](http://127.0.0.1:10101/?demo=halftone) | Pull apart the plates and change the dot pitch. | [Rotated screens](src/surfaces.js) simulate the overlap of two inks. |
 | [Glyph lens](http://127.0.0.1:10101/?demo=lens) | Inspect an edge at a low sample resolution. | [The orange contour](src/displays.js) shows the zero crossing over a magnified pixel grid. |
 
-Open **Customize** to change the text, cut, colors or effect parameters. The clock uses the digits of the selected font. **Import font** accepts TTF, OTF and WOFF files. Edits stay with each experiment until you reload. The URL identifies the experiment, without embedding text or imported fonts.
+Open **Customize** to change the text, cut, colors or effect parameters. The clock uses the digits of the selected font. **Import font** accepts TTF, OTF and WOFF files. Each of the four variations keeps its edits until you reload. The URL links to the original setting and excludes custom edits and imported fonts. **Reset** restores just the current variation.
 
-Use the arrow keys to switch experiments, **Space** to pause and **H** to expand the preview. The information button explains the current shader and reports its curve count. **Save frame** exports the artwork as a PNG. Where browser recording is available, the video button records the canvas for up to 12 seconds. Click it again to finish early. Recordings contain no audio or controls.
+Use **← →** to switch experiments, **↑ ↓** to change variations, **Space** to pause and **H** to expand the preview. The information button explains the current shader and reports its curve count. **Save frame** exports the artwork as a PNG. Where browser recording is available, the video button records the canvas for up to 12 seconds. Click it again to finish early. Recordings contain no audio or controls.
 
 The playground starts paused when reduced motion is requested. Without WebGL 2 it shows still previews and links to the Canvas 2D editor.
 
@@ -59,7 +61,7 @@ Save the following as an HTML file beside `index.html` and open it through the l
     const cut = typefaces.find(f => f.id === scene.font);
     const response = await fetch(`./src/fonts/${cut.id}.woff`);
     const face = loadFont(cut, await response.arrayBuffer());
-    engine.setScene(scene, outlineFor(scene, face, 'TYPE'));
+    engine.setScene(scene, outlineFor(scene, face, scene.text));
     engine.render({
         width: canvas.width, height: canvas.height, time: 0,
         pointer: [0, 0], drag: [0, 0], down: false,
@@ -87,7 +89,9 @@ The canvas supports pointer dragging and wheel zoom. Click the zoom percentage t
 
 **Browse all 128** opens the collection. Search by glyph, Unicode value (for example `U+0026`), designer, typeface or feature. Single characters are case-sensitive. Drag **Morph** to move every visible comparison at once. Click a card to load that position in the editor. Bookmark a study to keep it in **Saved** on this browser.
 
-The book icon above the letter opens a short observation, designer credits and a five-step proof. Select a step to inspect it on the canvas or download the strip as **Proof SVG**. Copy the page address to link to the original study. Custom edits are local to the current session.
+Switch to **Pair** to set the original runs at the same type size, side by side or on consecutive lines. **Overprint** aligns their origins and baselines. Red belongs to the first run, blue to the second and dark violet to both. Try [Kalnia’s AV with kerning off and on](http://127.0.0.1:10101/?view=type&proof=overprint#two-diagonals).
+
+The book icon above the letter opens the observation and designer credits. In **Morph**, select one of the five steps to inspect the result on the canvas. In **Pair** or **Overprint**, compare advances in em. Download the current view as **Proof SVG** or copy its address to share that proof. Custom edits are local to the current session.
 
 [Download the 36-page specimen book](src/TypeMorph-128.pdf) for all 640 outlines, a linked visual index and designer credits.
 
@@ -129,6 +133,7 @@ npm test
 
 ## How the engine works
 
+- The [print settings](src/plates.js) tie each scene to a cut, text, color pair, effect settings and a related library study. Each [still](src/previews) is a frame from the corresponding live effect.
 - The [collection](src/collection.js) defines the two masters, settings and notes for each study. [Latin layout](src/typesetting.js) applies pair positioning and selected OpenType substitutions. Imported fonts with complex shaping requirements may need additional layout support.
 - [Outline loading](src/glyph-io.js) converts paths into centered quadratic Bézier contours. [Master preparation](src/specimens.js) keeps a common em scale and baseline for the same text in related cuts. For spacing changes, intact glyphs move without resizing.
 - [Ligature alignment](src/ligatures.js) can split a joined form into corresponding letter bodies for the transition, then restore the original contour at the endpoint. Unsupported joins use the general matcher. A small notch may be visible partway through a join.

@@ -1,6 +1,8 @@
 import { createEngine } from './engine.js';
 import { scenes, outlineFor, rgb } from './scenes.js';
-import { typefaces, loadFont, readFile } from './specimens.js';
+import { typefaces, loadFont, readFile, specimens } from './specimens.js';
+import { platesFor } from './plates.js';
+import { drawProof } from './proof.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('art');
@@ -14,6 +16,10 @@ const rail = $('experiments');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const faces = new Map();
 const choices = new Map();
+const selected = new Map();
+const plates = $('plates');
+const faceById = new Map(typefaces.map(face => [face.id, face]));
+let plate;
 const query = new URLSearchParams(location.search);
 let scene, state, shape, engine, gl, ready = false;
 let playing = !reduce.matches, request = 0, last = 0, pointerId = null, sequence = 0;
@@ -36,8 +42,9 @@ for (const entry of typefaces) addFace(entry);
 
 async function fetchFace(id) {
     if (!faces.has(id)) {
-        const entry = typefaces.find(item => item.id === id);
-        const promise = fetch(`./src/fonts/${id}.woff`).then(async response => {
+        const entry = faceById.get(id);
+        const read = () => fetch(`./src/fonts/${id}.woff`);
+        const promise = read().catch(read).then(async response => {
             if (!response.ok) throw new Error('Could not load ' + entry.name + '.');
             return loadFont(entry, await response.arrayBuffer());
         });
@@ -51,7 +58,7 @@ function colors() {
     const values = rgb(state.paper);
     const light = values.reduce((value, c, i) => value + [.2126, .7152, .0722][i] *
         (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4), 0);
-    stage.style.setProperty('--ui', light > .18 ? '#141412' : '#ffffff');
+    stage.style.setProperty('--ui', light > .18 ? '#080808' : '#ffffff');
     stage.style.setProperty('--base', state.paper);
     invalidate();
 }
@@ -79,9 +86,15 @@ function invalidate() {
     if (!request && ready && !document.hidden) request = requestAnimationFrame(draw);
 }
 
+// Reserve room for the controls, including on a short landscape canvas.
+// The output remains a single, full-bleed render with no UI composited in.
+function margin(height) {
+    return Math.min(height * .175, Math.max(0, 80 - height * .066));
+}
+
 function draw(now) {
     request = 0;
-    if (!ready) return;
+    if (!ready || (wall.open && !record.classList.contains('recording'))) return;
     const dt = last ? Math.max(0, now - last) * .001 : 0;
     last = now;
     if (playing) {
@@ -96,7 +109,7 @@ function draw(now) {
     if (canvas.height !== height) canvas.height = height;
     try {
         engine.render({
-            width, height, time: state.time, clock: state.clock, pointer, hover, down: pointerId !== null,
+            width, height, margin: margin(canvas.clientHeight) * ratio, time: state.time, clock: state.clock, pointer, hover, down: pointerId !== null,
             drag: state.drag, params: state.params, ink: rgb(state.ink), paper: rgb(state.paper)
         });
         poster.hidden = true;
@@ -151,7 +164,10 @@ async function typeset(id, text) {
         cut.value = state.font;
         return;
     }
-    if (!engine) return fail('WebGL 2 is unavailable.');
+    if (!engine) {
+        shape = next;
+        return fail('WebGL 2 is unavailable.');
+    }
     try {
         engine.setScene(scene, next);
     } catch (error) {
@@ -160,6 +176,7 @@ async function typeset(id, text) {
     }
     state.font = id;
     state.text = text;
+    credit(face);
     shape = next;
     cut.value = id;
     $('bad-word').textContent = '';
@@ -177,27 +194,69 @@ function localTime() {
     return 3600 * t.getHours() + 60 * t.getMinutes() + t.getSeconds() + .001 * t.getMilliseconds();
 }
 
-function openScene(item) {
+function credit(face) {
+    $('plate-face').textContent = face.name + ' ' + face.style;
+}
+
+// Skip identical sources on a plate switch. A transient network failure
+// gets one retry, including for static previews on non-WebGL devices.
+function preview(image, url) {
+    if (image.getAttribute('src') === url && image.naturalWidth) return;
+    image.onerror = () => {
+        image.onerror = null;
+        image.src = url;
+    };
+    image.src = url;
+}
+
+function showPlates(item, variations) {
+    // Reuse the four buttons so switching plates keeps keyboard focus.
+    for (const [i, preset] of variations.entries()) {
+        let button = plates.children[i];
+        if (!button) {
+            button = document.createElement('button');
+            const image = document.createElement('img');
+            image.alt = '';
+            button.append(image);
+            plates.append(button);
+        }
+        const face = faceById.get(preset.font);
+        const sample = item.id === 'clock' ? '' : preset.text + ' · ';
+        button.title = sample + face.name + ' ' + face.style;
+        button.setAttribute('aria-label', `Variation ${i + 1} of ${variations.length}, ${button.title}`);
+        button.setAttribute('aria-pressed', preset === plate);
+        preview(button.firstChild, preset.poster);
+        button.onclick = () => openScene(item, preset.id);
+    }
+}
+
+function openScene(item, plateId = selected.get(item.id)) {
     if (pointerId !== null && canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
     pointerId = null;
     pointer = [0, 0];
     hover = false;
     stage.classList.remove('touched');
     scene = item;
-    if (!choices.has(item.id)) {
-        choices.set(item.id, {
-            text: item.text, font: item.font, paper: item.paper, ink: item.ink,
-            time: 0, drag: [0, 0], params: item.controls.map(c => c.value)
+    const variations = platesFor(item);
+    plate = variations.find(p => p.id === plateId) ?? variations[0];
+    selected.set(item.id, plate.id);
+    if (!choices.has(plate.id)) {
+        choices.set(plate.id, {
+            text: plate.text, font: plate.font, paper: plate.paper, ink: plate.ink,
+            time: 0, drag: [0, 0], params: [...plate.params]
         });
     }
-    state = choices.get(item.id);
+    state = choices.get(plate.id);
+    showPlates(item, variations);
+    credit(faceById.get(state.font));
     state.clock = localTime();
     shape = null;
     ready = false;
     last = 0;
     stage.dataset.scene = item.id;
-    poster.src = `./src/previews/${item.id}.webp`;
-    poster.alt = item.title;
+    preview(poster, plate.poster);
+    poster.alt = item.title + ' in ' + faceById.get(plate.font).name;
+    message.hidden = true;
     poster.hidden = false;
     canvas.hidden = true;
     $('scene-title').textContent = scene.title;
@@ -223,16 +282,19 @@ function openScene(item) {
             input.setAttribute('aria-valuetext', output.value);
             invalidate();
         };
-        input.ondblclick = () => { input.value = spec.value; input.oninput(); };
+        input.ondblclick = () => { input.value = plate.params[i]; input.oninput(); };
         input.oninput();
         label.append(spec.label, output, input);
         $('params').append(label);
     }
     for (const button of rail.children) button.setAttribute('aria-pressed', button.dataset.id === item.id);
     const current = rail.children[scenes.indexOf(item)];
+    preview(current.firstChild, plate.poster);
     rail.scrollLeft = current.offsetLeft - rail.offsetLeft - (rail.clientWidth - current.offsetWidth) / 2;
     const url = new URL(location.href);
     url.searchParams.set('demo', scene.id);
+    if (plate === variations[0]) url.searchParams.delete('plate');
+    else url.searchParams.set('plate', plate.id);
     history.replaceState(null, '', url);
     typeset(state.font, state.text);
 }
@@ -240,13 +302,65 @@ function openScene(item) {
 for (const item of scenes) {
     const button = document.createElement('button');
     const img = document.createElement('img');
-    img.src = `./src/previews/${item.id}.webp`;
+    preview(img, `./src/previews/${item.id}.webp`);
     img.alt = '';
     button.dataset.id = item.id;
     button.append(img, item.title);
     button.onclick = () => openScene(item);
     rail.append(button);
 }
+
+const wall = $('print-wall');
+function printWall() {
+    const grid = $('prints');
+    const entries = scenes.flatMap(item => platesFor(item).map(preset => ({
+        item, preset, face: faceById.get(preset.font)
+    })));
+    const byFace = $('sort-prints').value === 'type';
+    if (byFace) entries.sort((a, b) => a.face.name.localeCompare(b.face.name) || a.face.style.localeCompare(b.face.style));
+    grid.replaceChildren();
+    let section;
+    for (const { item, preset, face } of entries) {
+        if (!byFace && section !== item) {
+            section = item;
+            const heading = document.createElement('h3');
+            heading.textContent = item.title;
+            grid.append(heading);
+        }
+        const button = document.createElement('button');
+        const image = document.createElement('img');
+        const label = document.createElement('span');
+        const sub = document.createElement('small');
+        image.alt = item.id === 'clock' ? '' : preset.text;
+        image.style.background = preset.paper;
+        preview(image, preset.poster);
+        label.textContent = face.name;
+        sub.textContent = byFace ? face.style + ' · ' + item.title : face.style;
+        if (plate.id === preset.id) button.setAttribute('aria-current', 'true');
+        button.append(image, label, sub);
+        button.onclick = () => {
+            wall.close();
+            openScene(item, preset.id);
+        };
+        grid.append(button);
+    }
+    wall.scrollTop = 0;
+}
+$('all-plates').onclick = () => {
+    printWall();
+    wall.showModal();
+    const url = new URL(location.href);
+    url.searchParams.set('view', 'prints');
+    history.replaceState(null, '', url);
+};
+wall.addEventListener('close', () => {
+    last = 0;
+    invalidate();
+    const url = new URL(location.href);
+    url.searchParams.delete('view');
+    history.replaceState(null, '', url);
+});
+$('sort-prints').onchange = printWall;
 
 function toggleMotion(play) {
     playing = play;
@@ -267,7 +381,8 @@ $('tempo').onchange = () => {
 let previous;
 function point(e) {
     const b = canvas.getBoundingClientRect();
-    return [(e.clientX - b.left - b.width / 2) / b.height, .5 - (e.clientY - b.top) / b.height];
+    const unit = b.height - 2 * margin(b.height);
+    return [(e.clientX - b.left - b.width / 2) / unit, (b.height / 2 - e.clientY + b.top) / unit];
 }
 canvas.onpointerdown = e => {
     if (e.button !== 0 || pointerId !== null) return;
@@ -312,7 +427,7 @@ $('focus').onclick = () => {
 };
 $('capture').onclick = () => {
     if (!ready) return;
-    const name = 'gpu-font-' + scene.id + '.png';
+    const name = 'gpu-font-' + scene.id + '-' + plate.id + '.png';
     canvas.toBlob(blob => download(blob, name));
 };
 // Record the drawing surface only. Controls, browser chrome and audio
@@ -329,7 +444,7 @@ if (canvas.captureStream && window.MediaRecorder) {
             return;
         }
         if (!ready) return;
-        const name = 'gpu-font-' + scene.id + (mimeType.includes('mp4') ? '.mp4' : '.webm');
+        const name = 'gpu-font-' + scene.id + '-' + plate.id + (mimeType.includes('mp4') ? '.mp4' : '.webm');
         const chunks = [];
         let stream, progress, timer;
         const resume = playing;
@@ -393,7 +508,7 @@ $('shut').onclick = () => {
     $('customize').focus();
 };
 $('restore-scene').onclick = () => {
-    choices.delete(scene.id);
+    choices.delete(plate.id);
     $('tempo').value = '1';
     openScene(scene);
 };
@@ -413,6 +528,7 @@ $('local-file').onchange = async e => {
         if (!face.font) throw new Error('Choose a TTF, OTF or WOFF font.');
         addFace(face);
         faces.set(face.id, face);
+        faceById.set(face.id, face);
         if (scene === editing) {
             cut.value = face.id;
             updateText();
@@ -428,11 +544,32 @@ $('reverse').onclick = () => {
     colors();
 };
 
-$('explain').onclick = () => {
+$('proof-lines').onclick = () => {
+    const button = $('proof-lines');
+    const active = button.getAttribute('aria-pressed') !== 'true';
+    button.setAttribute('aria-pressed', active);
+    button.textContent = active ? 'Hide points' : 'Show points';
+};
+$('byline').onclick = $('explain').onclick = () => {
     $('explainer-title').textContent = scene.title;
     $('what').textContent = scene.what;
     $('how').textContent = scene.how;
-    $('current-cut').textContent = [...cut.options].find(option => option.value === state.font)?.text;
+    const face = faceById.get(state.font);
+    $('current-cut').textContent = face.name + ' ' + face.style;
+    $('designer').textContent = face.designer || 'Imported font';
+    const original = state.font === plate.font && state.text === plate.text;
+    $('observation').textContent = original ? plate.note : '';
+    $('related').hidden = !original;
+    $('related').href = '?view=type&proof=overprint#' + plate.study;
+    $('related').textContent = 'Overprint · ' + specimens.find(item => item.id === plate.study).title + ' ↗';
+    const drawing = $('proof-drawing');
+    $('plain-proof').hidden = !shape;
+    if (shape) {
+        drawing.setAttribute('aria-label', state.text + ' in ' + face.name);
+        drawProof(drawing, shape);
+        $('plain-proof').style.backgroundColor = state.paper;
+        $('plain-proof').style.color = stage.style.getPropertyValue('--ui');
+    }
     $('curve-count').textContent = shape?.curves.length ?? '—';
     $('frame-size').textContent = ready ? `${canvas.width} × ${canvas.height}` : 'Still preview';
     const revision = location.hostname === 'eric-rolph.github.io' ? 'HEAD' : 'codex/type-specimens';
@@ -459,6 +596,14 @@ window.addEventListener('keydown', e => {
     if (e.code === 'Space' && !e.target.closest('button,a')) {
         e.preventDefault();
         $('motion').click();
+    }
+    if (['ArrowUp','ArrowDown'].includes(e.key)) {
+        e.preventDefault();
+        const variations = platesFor(scene);
+        const i = variations.findIndex(p => p.id === plate.id);
+        const next = (i + (e.key === 'ArrowUp' ? -1 : 1) + variations.length) % variations.length;
+        openScene(scene, variations[next].id);
+        if (plates.contains(e.target)) plates.children[next].focus({ preventScroll: true });
     }
     if (['ArrowRight','ArrowLeft'].includes(e.key)) {
         e.preventDefault();
@@ -506,4 +651,5 @@ $('metrics').onclick = () => download(new Blob([JSON.stringify(atlas.metadata, n
     { type: 'application/json' }), 'sdf-atlas.json');
 
 toggleMotion(playing);
-openScene(scenes.find(item => item.id === query.get('demo')) || scenes[0]);
+openScene(scenes.find(item => item.id === query.get('demo')) || scenes[0], query.get('plate'));
+if (query.get('view') === 'prints') $('all-plates').click();

@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>GPU Font Engine</title>
-    <meta name="description" content="Explore eight interactive WebGL type experiments, export font atlases and morph outlines in 128 curated type studies.">
+    <meta name="description" content="Try 32 moving type specimens across eight WebGL experiments. Compare outlines in 128 type studies and export font atlases.">
     <meta property="og:title" content="GPU Font Engine">
     <meta property="og:description" content="An interactive collection of GPU typography experiments, tools and specimens.">
     <meta property="og:image" content="https://raw.githubusercontent.com/eric-rolph/gpu-shape-morphing/master/demo.png">
@@ -24,7 +24,7 @@
         <header class="engine-head">
             <h1><img src="./src/mark.svg" width="43" height="36" alt="">GPU Font Engine</h1>
             <nav aria-label="Engine tools">
-                <a href="./" aria-current="page">Playground</a>
+                <button id="all-plates" aria-haspopup="dialog"><svg><use href="#grid-icon"/></svg>All 32<span> prints</span></button>
                 <a href="?view=type">TypeMorph</a>
                 <a href="?view=type#library">Specimens</a>
                 <button id="open-atlas" aria-haspopup="dialog">Atlas builder</button>
@@ -38,10 +38,16 @@
                 <section id="screen" aria-label="Live experiment">
                     <img id="poster" alt="" src="./src/previews/orbit.webp">
                     <canvas id="art" role="img" aria-label="Live GPU type" hidden></canvas>
-                    <div class="scene-title">
-                        <h2 id="scene-title" aria-live="polite">Type orbit</h2>
-                        <button id="explain" aria-label="About this experiment" aria-haspopup="dialog" title="How this works"><svg><use href="#info"/></svg></button>
+                    <div class="stage-caption">
+                        <div class="scene-title">
+                            <h2 id="scene-title" aria-live="polite">Type orbit</h2>
+                            <button id="explain" aria-label="About this experiment" aria-haspopup="dialog" title="Proof and notes"><svg><use href="#info"/></svg></button>
+                        </div>
+                        <button id="byline" aria-haspopup="dialog" title="View proof and typeface credits">
+                            <span id="plate-face" aria-live="polite"></span><svg><use href="#book-icon"/></svg>
+                        </button>
                     </div>
+                    <div id="plates" role="group" aria-label="Type variations"></div>
                     <div class="stage-tools">
                         <button id="customize" aria-label="Customize" aria-controls="controls" aria-expanded="false"><svg><use href="#options-icon"/></svg><span>Customize</span></button>
                         <button id="focus" title="Expand preview (H)" aria-label="Expand preview" aria-pressed="false"><svg><use href="#expand-icon"/></svg></button>
@@ -55,8 +61,8 @@
                             </select>
                             <svg><use href="#down"/></svg>
                         </label>
+                        <div class="hint"><svg><use href="#drag-icon"/></svg><span id="hint">Drag to rotate</span></div>
                     </div>
-                    <div class="hint"><svg><use href="#drag-icon"/></svg><span id="hint">Drag to rotate</span></div>
                     <div id="output">
                         <button id="record" aria-label="Record up to 12 seconds of video" title="Record up to 12 seconds of video" hidden><svg><use href="#video-icon"/></svg><span></span></button>
                         <button id="capture" aria-label="Save frame as PNG" title="Save frame as PNG"><svg><use href="#download"/></svg><span>Save frame</span></button>
@@ -86,17 +92,41 @@
             </div>
             <nav id="experiments" aria-label="Experiments"></nav>
         </main>
+        <dialog id="print-wall" aria-labelledby="wall-title">
+            <header>
+                <h2 id="wall-title">32 prints</h2>
+                <select id="sort-prints" aria-label="Group prints by">
+                    <option value="scene">By experiment</option>
+                    <option value="type">By typeface</option>
+                </select>
+                <button class="dismiss" aria-label="Close prints" autofocus><svg><use href="#close-icon"/></svg></button>
+            </header>
+            <div id="prints"></div>
+        </dialog>
         <dialog id="explanation" aria-labelledby="explainer-title">
             <header><h2 id="explainer-title">Type orbit</h2><button class="dismiss" aria-label="Close"><svg><use href="#close-icon"/></svg></button></header>
-            <p id="what"></p>
-            <p id="how"></p>
-            <dl>
-                <dt>Typeface</dt><dd id="current-cut"></dd>
-                <dt>Source curves</dt><dd id="curve-count"></dd>
-                <dt>Frame size</dt><dd id="frame-size"></dd>
-            </dl>
-            <p class="shortcuts">Use ← and → to change experiments, Space to pause and H to expand the preview.</p>
-            <a id="source-file" target="_blank" rel="noopener">View source on GitHub<svg><use href="#out-icon"/></svg></a>
+            <div class="plate-notes">
+                <section>
+                    <div id="plain-proof">
+                        <svg id="proof-drawing" role="img" aria-label="Type proof"></svg>
+                        <button id="proof-lines" aria-pressed="false">Show points</button>
+                    </div>
+                    <h3 id="current-cut"></h3>
+                    <p id="designer"></p>
+                </section>
+                <section>
+                    <p id="observation"></p>
+                    <a id="related" target="_blank" rel="noopener"></a>
+                    <p id="what"></p>
+                    <p id="how"></p>
+                    <dl>
+                        <dt>Source curves</dt><dd id="curve-count"></dd>
+                        <dt>Frame size</dt><dd id="frame-size"></dd>
+                    </dl>
+                    <a id="source-file" target="_blank" rel="noopener">View source on GitHub<svg><use href="#out-icon"/></svg></a>
+                </section>
+            </div>
+            <p class="shortcuts">Use ← → for experiments, ↑ ↓ for variations, Space to pause and H to expand.</p>
         </dialog>
         <dialog id="atlas" aria-labelledby="atlas-title">
             <header><h2 id="atlas-title">Atlas builder</h2><button class="dismiss" aria-label="Close atlas builder"><svg><use href="#close-icon"/></svg></button></header>
@@ -364,7 +394,7 @@
             <button id="btn-export"><b>GLIF</b>UFO glyph outline<svg><use href="#download"/></svg></button>
         </div>
         <div id="about-panel" hidden>
-            <p>Open <b>Browse all</b> to search the collection. Drag the library’s Morph slider to compare several studies. Click the book above the artwork for notes, designer credits and a five-step proof.</p>
+            <p>Open <b>Browse all</b> to search the collection. Drag the Morph slider or switch to Pair or Overprint to compare both cuts at the same type size. Click the book above the artwork for notes, designer credits and a proof.</p>
             <p>TypeMorph blends the outlines of two glyphs in real time. Pick a specimen or type up to six characters in either box. Choose two typefaces and drag Morph to draw the letters in between.</p>
             <p>Open <b>Type settings</b> to change kerning, ligatures, tracking or figures at either end. Show type guides to see the baseline, x-height and cap height. Guides stay out of exports.</p>
             <p>Press play to cycle between them. Drag the canvas to pan, scroll to zoom and click the percentage to fit. Double-click an adjustment to reset it.</p>

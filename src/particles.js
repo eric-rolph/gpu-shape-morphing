@@ -1,11 +1,11 @@
 import { glyphPath } from './glyph-io.js';
 
 export const particles = {
-    id: 'particles', title: 'Particle field', text: 'Flux', font: 'fraunces-i',
+    id: 'particles', title: 'Particle field', text: 'Nuit', font: 'grenzegotisch',
     ink: '#4cffe0', paper: '#100c20',
     controls: [
         { label: 'Dot size', min: 0, max: 100, step: 1, value: 61, unit: '%' },
-        { label: 'Flow', min: 0, max: 100, step: 1, value: 32, unit: '%' },
+        { label: 'Flow', min: 0, max: 100, step: 1, value: 49, unit: '%' },
         { label: 'Brush radius', min: 0, max: 100, step: 1, value: 45, unit: '%' }
     ],
     create: createParticles
@@ -115,8 +115,13 @@ void main() {
     float heat = max(min(.8, length(velocity) * .33), pow(seed, 20.) * shimmer);
     float currentLight = .5 + .3 * sin(15. * p.y + 3. * sin(p.x * 6. + t)) + .2 * cos(p.x * 16. - t);
     float light = clamp(currentLight + seed * .44 - .22 + heat, 0., 1.);
-    vec3 ink = u_ink * mix(vec3(.32, .61, 1.12), vec3(1.46, 1.07, .78), light);
-    color = vec4(mix(ink, vec3(1.), heat * .87), (.62 + shimmer * .35) * (1. - cloud * .48));
+    // Make motion visible even in a still. Fine grains peeling off the
+    // outline refract into the complementary color before cooling again.
+    vec3 ink = u_ink * mix(vec3(.22, .38, 1.06), vec3(1.46, 1.07, .78), light);
+    float flare = smoothstep(.12, .42, cloud * (.44 + flow) + .23 * heat);
+    vec3 spark = mix(vec3(.98, .24, .46), u_ink.brg, .42);
+    ink = mix(ink, spark, flare);
+    color = vec4(mix(ink, vec3(1.), heat * .87), (.69 + shimmer * .31) * (1. - cloud * .22));
     float radiusPx = max(.29, u_controls.x * (.29 + seed * .32 + .54 * heat));
     gl_PointSize = max(2., ceil(radiusPx * 5. + 1.));
     sizes = vec2(radiusPx, gl_PointSize);
@@ -186,12 +191,13 @@ function createParticles(gl, geometry) {
     let read = 0, lastTime, lastPoint;
 
     return {
-        render({ width, height, time, params, pointer = [0, 0], down, ink, paper }) {
-            const fit = Math.min(.79 * width / field.width, .65 * height / field.height);
+        render({ width, height, time, params, pointer = [0, 0], down, ink, paper, margin = 0 }) {
+            const unit = height - 2 * margin;
+            const fit = Math.min(.79 * width / field.width, .65 * unit / field.height);
             // A paused frame can still be sculpted with a deliberate brush stroke.
             const dt = Math.min(.05, Math.max(down ? 1 / 120 : 0, time - (lastTime ?? time)));
             const [size, flow, radius] = params;
-            const at = pointer.map(x => x * height / fit);
+            const at = pointer.map(x => x * unit / fit);
             gl.viewport(0, 0, width, height);
             gl.clearColor(...paper, 1);
             gl.clear(gl.COLOR_BUFFER_BIT);

@@ -3,13 +3,13 @@
 export const orbit = {
     id: 'orbit',
     title: 'Type orbit',
-    text: 'TYPE',
-    font: 'unbounded',
+    text: 'Rondo',
+    font: 'kalnia',
     paper: '#3020f8',
     ink: '#fff781',
     controls: [
-        { label: 'Tilt', min: -45, max: 45, step: 1, value: 13, unit: '°' },
-        { label: 'Spacing', min: 6, max: 60, step: 1, value: 20, unit: '%' },
+        { label: 'Tilt', min: -45, max: 45, step: 1, value: 11, unit: '°' },
+        { label: 'Spacing', min: 6, max: 60, step: 1, value: 12, unit: '%' },
         { label: 'Speed', min: -100, max: 100, step: 1, value: 38, unit: '%' }
     ],
     body: `
@@ -23,7 +23,9 @@ float orbitText(vec2 uv, float pitch, float copies) {
     float phase = spin * (row == 0. ? -1. : 1. + row * .14) + .105 * row;
     float x = fract(copies * (uv.x / orbitTau - u_drag.x * .21) + phase + .5) - .5;
     vec2 q = vec2(x * (u_aspect + .24), (uv.y - row * pitch) / orbitHeight);
-    return clamp(sdf(q), -.05, .05);
+    // Keep fwidth from treating the wrap between unrelated rows as a
+    // subpixel edge. The gap at minimum spacing is .06 type heights.
+    return clamp(sdf(q), -.029, .029);
 }
 
 // A point on the ray is specified by its distance along the horizontal
@@ -34,19 +36,38 @@ vec4 orbitShell(vec3 base, vec3 v, vec2 depth, float pitch, float copies, bool f
     vec2 uv = vec2(atan(a.x, a.z), a.y);
     vec2 delta = vec2(atan(a.z*b.x - a.x*b.z, dot(a.xz, b.xz)), b.y - a.y);
     float d = orbitText(uv, pitch, copies);
-    float side = 1.;
-    for (int i = 1; i <= 8; ++i) {
-        side = min(side, orbitText(uv + (.125 * float(i)) * delta, pitch, copies));
+    float side = d;
+    float first = d <= 0. ? 0. : 1.;
+    float prev = d;
+    for (int i = 1; i <= 10; ++i) {
+        float t = .1 * float(i);
+        float next = orbitText(uv + t * delta, pitch, copies);
+        if (next <= 0. && prev > 0.) {
+            first = min(first, t - .1 * next / (next - prev));
+        }
+        side = min(side, next);
+        prev = next;
     }
-    float shade = 1. - abs(depth.x);
     float surface = aa(d);
     float shell = max(surface, aa(side));
     float light = smoothstep(-1., 1., a.x + .25 * a.y);
-    vec3 color = front ? mix(u_ink, u_ink * vec3(1., .69, .28), shade)
-                       : u_paper * (.23 + .2 * light) + vec3(.012, .0, .025);
-    vec3 edge = u_paper * (.48 + .23 * light) + vec3(.14, .065, .1);
+    // A narrow glint follows the actual cut edge of the letter. Shade the
+    // exposed extrusion by how far into the band the ray first met ink.
+    vec2 slope = vec2(dFdx(d), dFdy(d));
+    float facet = dot(slope, vec2(-.6, .8)) / max(.00001, length(slope));
+    float rim = 1. - smoothstep(.0, .023, abs(d));
+    float sweep = a.x - .15 * a.y + .16 * sin(u_time * u_params.z * .017);
+    float lamp = exp(-55. * (sweep + .38) * (sweep + .38)) + .77 * exp(-72. * (sweep - .62) * (sweep - .62));
+    vec3 rich = u_ink * vec3(1., .48, .26);
+    vec3 face = mix(rich, u_ink, smoothstep(.0, .92, abs(depth.x)));
+    face = mix(face, vec3(1.), clamp(.46 * lamp + .94 * rim * max(facet, 0.), 0., 1.));
+    face *= 1. + .45 * rim * min(facet, 0.);
+    vec3 inside = mix(u_paper * .16, u_paper * .5, light) + .036 * u_ink;
+    vec3 edge = mix(.26 * u_paper + .10 * rich, rich, (.49 + .23 * a.y + .09 * a.x) * (1. - first * .86));
+    edge += lamp * u_ink * (.55 - .43 * first);
     if (front) surface *= smoothstep(.0, .2, abs(depth.x));
-    return vec4(color * surface + edge * (shell - surface), shell);
+    else edge = mix(inside, u_paper, .32 + .36 * first);
+    return vec4((front ? face : inside) * surface + edge * (shell - surface), shell);
 }
 
 const float orbitEye = 5.1;
@@ -63,7 +84,8 @@ void orbitFit(float h, float s, vec2 axis, inout vec2 lo, inout vec2 hi) {
 
 vec3 artwork(vec2 p) {
     float tilt = radians(u_params.x);
-    float view = clamp(radians(12.) - u_drag.y * 1.9, -1.03, 1.03);
+    float elevation = mix(24., 10., smoothstep(.67, 1.3, u_res.x / u_res.y));
+    float view = clamp(radians(elevation + 4. * sin(u_time * u_params.z * .011)) - u_drag.y * 1.9, -1.03, 1.03);
     float s = sin(view), c = cos(view), l = sin(tilt), r = cos(tilt);
     float pitch = orbitHeight * (1. + .01 * u_params.y);
     float halfH = pitch + orbitHeight * .5;
@@ -84,7 +106,7 @@ vec3 artwork(vec2 p) {
     float radius2 = dot(base.xz, base.xz);
     if (radius2 > 1.1) return u_paper;
     float coverage = aa(radius2 - 1.);
-    vec2 depth = sqrt(max(vec2(1., .908) - radius2, 0.));
+    vec2 depth = sqrt(max(vec2(1., .875) - radius2, 0.));
     vec4 farSide = orbitShell(base, v, depth.yx, pitch, copies, false);
     vec4 nearSide = orbitShell(base, v, -depth, pitch, copies, true);
     vec3 behind = farSide.rgb + (1. - farSide.a) * u_paper;

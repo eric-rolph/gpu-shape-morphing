@@ -1,5 +1,5 @@
 /* The editor keeps eight studies at hand. The full index is a wider proofing surface. */
-.glyph-actions, .browse-actions, .shelf-label, .study-controls, .tools, .scrub,
+.glyph-actions, .browse-actions, .shelf-label, .study-controls, .scrub,
 #library header, #proof header, .find, #proof footer, .credits { display: flex; align-items: center; }
 .glyph-actions { gap: 18px; }
 .glyph-actions button { font-size: 13px; gap: 5px; }
@@ -89,21 +89,53 @@
 .catalog nav button[aria-pressed=true] { color: white; background: var(--black); }
 .results { padding: 0 var(--inset) var(--inset); }
 .tools {
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr) auto minmax(175px, min(24vw, 260px));
     position: sticky;
     background: var(--white);
     top: 0;
     z-index: 1;
     min-height: 74px;
-    gap: 8px;
+    gap: 18px;
     justify-content: space-between;
 }
 .tools h3 { font-size: 20px; font-weight: 610; letter-spacing: -.045em; margin: 0; }
 #mobile-filter { display: none; }
-.scrub { font-size: 14px; gap: 12px; }
-#scrubber { width: clamp(120px, 13vw, 210px); margin: 0; }
-.scrub output { width: 38px; text-align: right; }
+.scrub { font-size: 0; gap: 8px; }
+#scrubber { margin: 0; flex: 1; }
+.proof-modes {
+    display: flex;
+    font-size: 14px;
+    font-weight: 580;
+    background: var(--field);
+    border-radius: 30px;
+    padding: 3px;
+}
+.proof-modes label { position: relative; text-align: center; flex: auto; }
+.proof-modes input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.proof-modes span { display: block; padding: 8px 14px; border-radius: 24px; }
+.proof-modes input:checked + span { color: white; background: var(--black); }
+.proof-modes input:focus-visible + span { outline: 2px solid #4330d8; outline-offset: 2px; }
+.proof-modes input:not(:checked):hover + span { background: #0001; }
+.ink-key { display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 14px; }
+.ink-key span::before, .steps[role=img] + .credits strong::before {
+    content: '';
+    display: inline-block;
+    width: .76em;
+    height: .76em;
+    margin-right: .34em;
+    border-radius: 50%;
+    background: var(--first-ink);
+}
+.ink-key span:nth-child(2)::before, .steps[role=img] + .credits div:last-child strong::before {
+    background: var(--second-ink);
+}
+.ink-key span:nth-child(3)::before { background: #200f4a; }
+.scrub output { width: 38px; text-align: right; font-size: 14px; }
 #catalog-grid {
     display: grid;
+    padding-top: 5px;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 26px clamp(13px, 1.25vw, 21px);
 }
@@ -141,17 +173,23 @@
 #proof header { padding: 0; }
 .study-note { margin: 16px 0 24px; font-size: clamp(16px, 1.35vw, 21px); line-height: 1.38; max-width: 65ch; }
 .steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-radius: 9px; }
+.steps[role=img] { grid-template-columns: 1fr; place-items: center; height: clamp(190px, 35vh, 420px); }
+.steps[role=img] svg { width: 87%; height: 80%; }
 .steps button { display: grid; justify-items: center; gap: 0; grid-template-rows: minmax(85px, 1fr) auto; height: clamp(128px, 23vw, 235px); padding: 16px 0; }
 .steps span { font-size: 13px; font-variant-numeric: tabular-nums; }
 .credits { margin-block: 19px 27px; align-items: start; justify-content: space-between; gap: 18px; }
 .credits div { max-width: 48%; }
 .credits div:last-child { text-align: right; }
 .credits strong { display: block; font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+.credits small + small { margin-top: 4px; font-variant-numeric: tabular-nums; }
 #proof footer { gap: 12px; }
 #proof footer button { background: var(--field); font-size: 14px; padding: 9px; border-radius: 24px; }
 #proof #save-sheet { margin-right: auto; padding-inline: 15px; }
+#proof .proof-modes { margin-right: auto; }
 
 @media (max-width: 1150px) {
+    .tools { gap: 10px; }
+    .proof-modes span { padding-inline: 11px; }
     #catalog-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .glyph-actions { gap: 10px; }
     #book span { display: none; }
@@ -168,10 +206,9 @@
     .find input { font-size: 16px; }
     .catalog { grid-template-columns: minmax(0, 1fr); }
     .catalog nav, .tools h3 { display: none; }
-    #mobile-filter { display: block; font-size: 16px; max-width: 51%; font-weight: 600; text-overflow: ellipsis; }
+    #mobile-filter { display: block; font-size: 16px; max-width: 100%; font-weight: 600; text-overflow: ellipsis; }
     .tools { min-height: 59px; }
-    .scrub { gap: 7px; font-size: 13px; }
-    #scrubber { width: 16vw; }
+    .scrub { gap: 7px; }
     .scrub output { width: 32px; }
     #catalog-grid { gap: 19px 12px; }
     .catalog-item strong { font-size: 15px; margin: 8px 0 3px; }
@@ -184,7 +221,16 @@
     .credits small { font-size: 12px; }
     #proof .save span { display: none; }
 }
+@media (min-width: 801px) and (max-width: 975px), (max-width: 620px) {
+    .tools { grid-template-columns: minmax(0, 1fr) 52%; padding-block: 11px; }
+    .tools .proof-modes { grid-area: 2 / 1 / 3 / 3; }
+    .ink-key { font-size: 13px; gap: 8px; }
+    #catalog-grid article { scroll-margin-top: 110px; }
+}
 @media (max-width: 600px) {
+    #proof footer { flex-wrap: wrap; }
+    #proof .proof-modes { order: -1; width: 100%; }
+    .steps[role=img] { height: min(63vw, 33vh); }
     .shelf-label { font-size: 17px; gap: 3px; }
     .browse-actions { gap: 9px; flex-shrink: 0; }
     #browse { padding: 7px 10px; font-size: 13px; }
@@ -198,6 +244,9 @@
     #study { min-width: 34px; }
 }
 @media (max-width: 360px) {
+    .tools { grid-template-columns: minmax(0, 1fr) 51%; }
+    #mobile-filter { font-size: 14px; }
+    .ink-key { font-size: 12px; gap: 6px; }
     :root { --gutter: 11px; }
     .glyph-actions { gap: 8px; }
     .shelf-label { font-size: 15px; }
@@ -207,4 +256,13 @@
     #library header { column-gap: 9px; }
     #library h2 { font-size: 23px; }
     #book { font-size: 12px; gap: 0; }
+}
+@media (max-height: 650px) {
+    #proof { --inset: 13px; }
+    .study-note { margin-block: 9px 12px; font-size: 14px; }
+    .credits { margin-block: 12px; gap: 9px; }
+    .credits strong { font-size: 14px; }
+    .credits small { font-size: 12px; }
+    .steps[role=img] { height: clamp(116px, 26dvh, 166px); }
+    .steps button { height: clamp(116px, 26dvh, 166px); padding: 8px 0; }
 }

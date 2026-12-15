@@ -17,23 +17,23 @@ export const scenes = [
         'Move a light across the letter. Adjust the bevel to see a sharp edge inflate into a rounded surface.',
         'The slope of the distance field gives each pixel a surface normal. That direction determines the bands of reflected light, even in the counters.'),
     scene(wave, 'displays', 'Drag to shift the wave',
-        'Run type across a moving poster. Try a single row, then bring back the outlined lines to compare their rhythm.',
+        'Drag the wave across a line of type. Try a single row, then add a second to see the paper and ink trade places.',
         'The shader bends the sampling coordinates before reading the glyphs. Alternate rows use a thin band on either side of zero distance to trace the edge.'),
     scene(particles, 'particles', 'Drag to scatter',
         'Brush through the type to throw the dots out of place. Release and watch them return to their starting positions.',
-        'A mask of the original curves seeds the dots. WebGL transform feedback updates their positions and velocities in GPU buffers, then draws them as points.'),
+        'The curves place the first grains. The GPU tracks their speed and position between frames, shifting their color as they leave the edges.'),
     scene(contours, 'surfaces', 'Drag to shift the rings',
         'Turn an outline into an animated set of contours. Try an S, a 5 and a zero with the same settings.',
-        'Pixels at equal distances from the edges share a color. Repeating that measurement draws concentric lines around the strokes and inside the counters.'),
+        'Each colored band follows a contour of the letter. Shifting the center of each successive contour gives the stack its depth.'),
     scene(clock, 'displays', 'Drag to change the time',
         'Watch the local time roll across the screen. Drag to scrub across hours. Reset to return to the current time.',
-        'Ten digits fit into one texture. Each column samples its own tile and only the digits that change need to roll. The outlines stay in GPU memory between ticks.'),
+        'One texture holds all ten figures. Each wheel reads a different tile. The neighboring figures compress as they turn away from the viewer.'),
     scene(halftone, 'surfaces', 'Drag to offset the plates',
         'Separate two printing plates, then change the screen density. Look at the third color where the dots overlap.',
-        'Two rotated dot grids sample the same letter. The shader offsets each plate and combines the inks over the paper.'),
+        'One screen sits at 15° and the other at 75°. Drag to move their registration marks apart and see where the inks overlap.'),
     scene(lens, 'displays', 'Move to inspect',
-        'Pause and move the lens over a curved edge. Compare the orange outline with the coverage of each square.',
-        'The lens magnifies a low-resolution raster of the distance field. A sample near the outline covers only part of a pixel. Sample size sets the number of pixels across the height of the type.')
+        'Move over the letter to guide the lens. Each dot marks a sample. The orange line follows the original outline.',
+        'The distance from the sample to the edge determines the shade of each square. Sample size sets the number of pixels across the height of the type.')
 ];
 
 export function outlineFor(scene, face, text) {

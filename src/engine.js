@@ -29,7 +29,7 @@ precision highp float;
 precision highp int;
 uniform highp sampler2D u_field;
 uniform vec2 u_res, u_span, u_drag, u_pointer;
-uniform float u_time, u_aspect, u_clock;
+uniform float u_time, u_aspect, u_clock, u_margin;
 uniform vec3 u_ink, u_paper, u_params;
 uniform bool u_down, u_hover;
 out vec4 frag;
@@ -47,7 +47,7 @@ float aa(float d) {
 
 const output = `
 void main() {
-    vec2 p = (gl_FragCoord.xy - .5 * u_res) / u_res.y;
+    vec2 p = (gl_FragCoord.xy - vec2(0., u_margin) - .5 * u_res) / u_res.y;
     frag = vec4(artwork(p), 1.);
 }`;
 
@@ -139,7 +139,9 @@ export function createEngine(gl) {
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(gl.TEXTURE_2D, texture);
             gl.uniform1i(u.u_field, 0);
-            gl.uniform2f(u.u_res, width, height);
+            const margin = frame.margin ?? 0;
+            gl.uniform1f(u.u_margin, margin);
+            gl.uniform2f(u.u_res, width, height - 2 * margin);
             gl.uniform2fv(u.u_span, layout.span);
             gl.uniform1f(u.u_aspect, layout.aspect);
             gl.uniform1f(u.u_time, time);
