@@ -207,7 +207,10 @@ describe('GLSL shader source sanity', () => {
             'uniform int u_render_mode;',
             'uniform bool u_show_flaws;',
             'uniform vec2 u_offset;',
-            'uniform float u_zoom;'
+            'uniform float u_zoom;',
+            'uniform vec3 u_ink;',
+            'uniform vec3 u_paper;',
+            'uniform float u_stroke;'
         ]) {
             assert.ok(fragmentShaderSource.includes(uniform), `missing uniform: ${uniform}`);
         }

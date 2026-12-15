@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { makeBuiltinSourceGeometry, makeBuiltinTargetGeometry, MAX_CURVES } from '../src/shapes.js';
-import { compileMorphPair } from '../src/bezier.js';
+import { compileMorphPair, flattenContours } from '../src/bezier.js';
 import { applyMorphFrame, detectKinks, createNormalsBuffer } from '../src/morph.js';
 import { FLOATS_PER_CURVE, createCurveTextureBuffer, packCurveTextureData } from '../src/packing.js';
 
@@ -11,6 +11,13 @@ function assertClose(actual, expected, eps = 1e-6, message = '') {
         Math.abs(actual - expected) <= eps,
         `${message ? message + ': ' : ''}expected ${actual} to be within ${eps} of ${expected}`
     );
+}
+
+function polygon(vertices) {
+    return vertices.map(([x, y], i) => {
+        const [u, v] = vertices[(i + 1) % vertices.length];
+        return { p0: { x, y }, p1: { x: (x + u) / 2, y: (y + v) / 2 }, p2: { x: u, y: v } };
+    });
 }
 
 describe('Morph frame pipeline', () => {
@@ -58,7 +65,7 @@ describe('Morph frame pipeline', () => {
         }
     });
 
-    it('applies slant shear, breathing scale, tension, and independent weight extrusion', () => {
+    it('applies slant shear, breathing scale and independent weight extrusion', () => {
         // Slant shear: x' = x + y * slant
         const slanted = applyMorphFrame({
             basePoints: compiled.points,
@@ -82,25 +89,6 @@ describe('Morph frame pipeline', () => {
             assertClose(breathed[i].y, compiled.points[i].y * 1.05, 1e-9);
         }
 
-        // Tension pulls down index 2 when point count > 19
-        const tensed = applyMorphFrame({
-            basePoints: compiled.points,
-            curves: compiled.curves,
-            params: { tension: 0.5 }
-        });
-        assertClose(tensed[2].y, compiled.points[2].y - 0.45, 1e-12);
-
-        // Tension safely skips shapes with <= 19 points
-        const tinyPts = [
-            { x: 0, y: 0 }, { x: 0.5, y: 0.5 }, { x: 1, y: 0 }
-        ];
-        const tinyOut = applyMorphFrame({
-            basePoints: tinyPts,
-            curves: [[0, 1, 2]],
-            params: { tension: 1.0 }
-        });
-        assertClose(tinyOut[2].y, 0, 1e-12);
-
         // Independent weightX leaves Y unchanged and offsets X along normals
         const normals = createNormalsBuffer(compiled.points.length);
         const weightedX = applyMorphFrame({
@@ -115,6 +103,91 @@ describe('Morph frame pipeline', () => {
             if (Math.abs(weightedX[i].x - compiled.points[i].x) > 1e-6) movedX++;
         }
         assert.ok(movedX > 0, 'expected weightX to move points horizontally');
+    });
+
+    it('facets every blended quadratic without moving the anchors', () => {
+        const params = { glyphBlend: 0.35, tension: 1 };
+        const options = { basePoints: compiled.points, targetPoints: compiled.targetPoints, curves: compiled.curves };
+        const original = applyMorphFrame({ ...options, params: { glyphBlend: params.glyphBlend } });
+        const facets = applyMorphFrame({ ...options, params });
+        for (const [i, j, k] of compiled.curves) {
+            assert.deepEqual(facets[i], original[i]);
+            assertClose(facets[j].x, (original[i].x + original[k].x) / 2);
+            assertClose(facets[j].y, (original[i].y + original[k].y) / 2);
+        }
+    });
+
+    it('rounds corners in small contours and preserves unequal smooth handles', () => {
+        const { points, curves } = flattenContours([polygon([[0, 0], [0, 2], [0.25, 2], [1, 2], [1, 0]])]);
+        const rounded = applyMorphFrame({ basePoints: points, curves, params: { tension: -1 } });
+        // Closing corner between (0.5, 0) and (0, 1), in the original 1:2 ratio.
+        assertClose(rounded[0].x, 1 / 3);
+        assertClose(rounded[0].y, 1 / 3);
+        assertClose(rounded[4].x, 0.25);
+        assertClose(rounded[4].y, 2);
+        const half = applyMorphFrame({ basePoints: points, curves, params: { tension: -0.5 } });
+        assertClose(half[0].x, 1 / 6);
+        assertClose(half[0].y, 1 / 6);
+    });
+
+    it('thickens square stems and shrinks counters for either font winding', () => {
+        const outer = [[-1, -1], [-1, 1], [1, 1], [1, -1]];
+        const inner = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+        for (const reverse of [false, true]) {
+            const rings = [outer, inner].map(ring => polygon(reverse ? [...ring].reverse() : ring));
+            const { points, curves } = flattenContours(rings);
+            const out = applyMorphFrame({ basePoints: points, curves, params: { weightX: 0.1, weightY: 0.05 } });
+            for (let i = 0; i < points.length; i++) {
+                assertClose(out[i].x, points[i].x * (i < 8 ? 1.1 : 0.8));
+                assertClose(out[i].y, points[i].y * (i < 8 ? 1.05 : 0.9));
+            }
+        }
+    });
+
+    it('limits sharp miters and keeps diagonals straight with unequal weights', () => {
+        const { points, curves } = flattenContours([polygon([[0, 0], [0.01, 1], [0.02, 0]])]);
+        const out = applyMorphFrame({ basePoints: points, curves, params: { weightX: 0.01, weightY: 0.02 } });
+        assert.ok(out[2].y > 1 && out[2].y <= 1.05);
+        for (const [i, j, k] of curves) {
+            assertClose(out[j].x, (out[i].x + out[k].x) / 2);
+            assertClose(out[j].y, (out[i].y + out[k].y) / 2);
+        }
+    });
+
+    it('keeps collapsed curves welded across a ring seam and a missing contour fixed', () => {
+        const { points, curves } = flattenContours([
+            polygon([[0, 0], [0, 0], [0, 1], [1, 1], [1, 0], [0, 0]]),
+            polygon([[0.5, 0.5], [0.5, 0.5]])
+        ]);
+        const normals = createNormalsBuffer(points.length);
+        for (const tension of [-1, 0, 1]) {
+            const params = { weightX: 0.05, weightY: 0.05, tension };
+            const out = applyMorphFrame({ basePoints: points, curves, normals, params });
+            for (const i of [1, 2, 10, 11]) assert.deepEqual(out[i], out[0]);
+            if (tension === 0) {
+                assertClose(out[0].x, -0.05);
+                assertClose(out[0].y, -0.05);
+            }
+            for (const p of out.slice(12)) assert.deepEqual(p, { x: 0.5, y: 0.5 });
+        }
+    });
+
+    it('fades the weight of an appearing or disappearing counter with its size', () => {
+        const outer = polygon([[-1, -1], [-1, 1], [1, 1], [1, -1]]);
+        const inner = polygon([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]);
+        const full = flattenContours([outer, inner]);
+        const solid = flattenContours([outer, polygon([[0, 0], [0, 0], [0, 0], [0, 0]])]);
+        for (const growing of [true, false]) {
+            const out = applyMorphFrame({
+                basePoints: growing ? solid.points : full.points,
+                targetPoints: growing ? full.points : solid.points,
+                curves: full.curves,
+                params: { glyphBlend: growing ? 0.01 : 0.99, weightX: 0.1, weightY: 0.05 }
+            });
+            assertClose(out[0].x, -1.1);
+            assertClose(out[8].x, -0.004);
+            assertClose(out[8].y, -0.0045);
+        }
     });
 
     it('detectKinks flags collapsed control handles only when showFlaws is enabled', () => {
